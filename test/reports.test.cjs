@@ -95,6 +95,17 @@ test('server menyajikan halaman dan aset tanpa membuka file internal', async (t)
   }
 });
 
+test('form autentikasi memakai field yang dikenali API', async (t) => {
+  const url = await withServer(t, { sessionReader: async () => null });
+  const register = await (await fetch(`${url}/daftar.html`)).text();
+  assert.match(register, /data-auth="register"/);
+  assert.match(register, /name="name"/);
+  assert.match(register, /name="terms"/);
+  const login = await (await fetch(`${url}/masuk.html`)).text();
+  assert.match(login, /data-auth="login"/);
+  assert.match(login, /name="remember"/);
+});
+
 test('halaman terkunci mengalihkan pengunjung tanpa login ke halaman masuk', async (t) => {
   const url = await withServer(t, { sessionReader: async () => null });
   for (const path of ['/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/klaim.html', '/laporan-saya.html', '/notifikasi.html', '/dashboard.html']) {
