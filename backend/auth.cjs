@@ -141,14 +141,15 @@ async function deleteSession(db, request) {
   await db.execute('DELETE FROM sessions WHERE id = ?', [sessionId(token)]);
 }
 
-function sessionCookie(token, maxAge) {
+function sessionCookie(token, maxAge, secure = false) {
   const parts = [`${SESSION_COOKIE}=${encodeURIComponent(token)}`, 'HttpOnly', 'SameSite=Lax', 'Path=/'];
+  if (secure) parts.push('Secure');
   if (maxAge) parts.push(`Max-Age=${maxAge}`);
   return parts.join('; ');
 }
 
-function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+function clearSessionCookie(secure = false) {
+  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? '; Secure' : ''}`;
 }
 
 module.exports = {

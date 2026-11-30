@@ -46,4 +46,7 @@ async function main() {
   }
 }
 
-main();
+main().catch((error) => {
+  console.error(`Gagal membuat admin: ${error.code ?? error.message}`);
+  process.exitCode = 1;
+});

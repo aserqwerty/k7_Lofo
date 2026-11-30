@@ -90,6 +90,53 @@ test('login salah mengembalikan 401 dengan pesan generik', async (t) => {
   assert.equal((await response.json()).error, 'Email atau kata sandi salah.');
 });
 
+test('login sukses ke akun lain tidak mereset batas percobaan korban', async (t) => {
+  const victimHash = await hashPassword('victimpass');
+  const ownHash = await hashPassword('ownpass');
+  const db = fakeDb([
+    [/FROM users WHERE email/, ([email]) => [[{
+      id: email === 'victim@lofo.id' ? 1 : 2,
+      name: 'Pengguna',
+      email,
+      role: 'user',
+      password_hash: email === 'victim@lofo.id' ? victimHash : ownHash,
+    }]]],
+    [/INSERT INTO sessions/, () => [{}]],
+  ]);
+  const url = await withServer(t, { db });
+  for (let attempt = 0; attempt < 9; attempt++) {
+    assert.equal((await post(url, '/api/login', { email: 'victim@lofo.id', password: 'salah' })).status, 401);
+  }
+  assert.equal((await post(url, '/api/login', { email: 'penyerang@lofo.id', password: 'ownpass' })).status, 200);
+  assert.equal((await post(url, '/api/login', { email: 'victim@lofo.id', password: 'salah' })).status, 401);
+  assert.equal((await post(url, '/api/login', { email: 'victim@lofo.id', password: 'salah' })).status, 429);
+});
+
+test('pendaftaran dibatasi per alamat jaringan', async (t) => {
+  const db = fakeDb([
+    [/INSERT INTO users/, () => [{ insertId: 1 }]],
+    [/INSERT INTO sessions/, () => [{}]],
+  ]);
+  const url = await withServer(t, { db });
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await post(url, '/api/register', { ...registration, email: `baru${attempt}@example.com` });
+    assert.equal(response.status, 201, `percobaan ${attempt}`);
+  }
+  assert.equal((await post(url, '/api/register', { ...registration, email: 'baru10@example.com' })).status, 429);
+});
+
+test('cookie sesi memakai Secure di belakang proxy HTTPS tepercaya', async (t) => {
+  const stored = await hashPassword('rahasia123');
+  const db = fakeDb([
+    [/FROM users WHERE email/, () => [[{ id: 7, name: 'Fadila', email: 'fadila@example.com', role: 'user', password_hash: stored }]]],
+    [/INSERT INTO sessions/, () => [{}]],
+  ]);
+  const url = await withServer(t, { db, trustProxy: true });
+  const response = await post(url, '/api/login', { email: 'fadila@example.com', password: 'rahasia123' }, { 'X-Forwarded-Proto': 'https' });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie'), /; Secure/);
+});
+
 test('login dibatasi setelah percobaan berulang', async (t) => {
   const stored = await hashPassword('rahasia123');
   const db = fakeDb([
@@ -129,5 +176,6 @@ test('me dengan sesi valid mengembalikan user', async (t) => {
 test('JSON rusak dan origin lintas situs ditolak', async (t) => {
   const url = await withServer(t, { db: fakeDb([]) });
   assert.equal((await post(url, '/api/login', 'bukan json')).status, 400);
+  assert.equal((await post(url, '/api/login', 'null')).status, 400);
   assert.equal((await post(url, '/api/login', { email: 'a@b.com', password: 'x' }, { Origin: 'https://jahat.example' })).status, 403);
 });

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
@@ -7,6 +7,7 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const mysql = require('mysql2/promise');
 const { createLoFoServer } = require('../backend/server.cjs');
+const { readSession } = require('../backend/auth.cjs');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAFElEQVQImWP4v5Th/1IGEP6/lAEAMfoGke+6TYoAAAAASUVORK5CYII=', 'base64');
 function reportForm(type, photos = []) {
@@ -197,8 +198,12 @@ test('API membaca database MySQL kosong dan menerapkan filter pada data tes teri
     await submit('hilang', []);
     const [[{ count }]] = await admin.query("SELECT COUNT(*) AS count FROM reports WHERE status = 'pending'");
     assert.equal(count, 3);
-    const [[found]] = await admin.execute('SELECT dropoff FROM reports WHERE id = ?', [foundId]);
+    const [[found]] = await admin.execute('SELECT dropoff, user_id FROM reports WHERE id = ?', [foundId]);
     assert.equal(found.dropoff, 'pos-satpam');
+    assert.equal(found.user_id, 1);
+    const expiredToken = 'token-kedaluwarsa';
+    await admin.execute("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, 1, DATE_SUB(NOW(), INTERVAL 1 HOUR))", [createHash('sha256').update(expiredToken).digest('hex')]);
+    assert.equal(await readSession(pool, { headers: { cookie: `lofo_session=${expiredToken}` } }), null);
     const [photos] = await admin.execute('SELECT storage_key, byte_size FROM report_photos WHERE report_id = ?', [foundId]);
     assert.equal(photos.length, 3);
     const files = await readdir(uploadsDir);

@@ -33,6 +33,8 @@ const protectedPages = new Map([
 const authPages = new Set(['masuk.html', 'daftar.html']);
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LIMIT = 10;
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
+const REGISTER_LIMIT = 10;
 const JSON_LIMIT = 16 * 1024;
 
 function sendJson(response, status, data) {
@@ -45,10 +47,23 @@ function redirect(response, location) {
   response.end();
 }
 
-function trustedRequest(request) {
+function requestIsSecure(request, trustProxy) {
+  if (request.socket.encrypted) return true;
+  return trustProxy && request.headers['x-forwarded-proto'] === 'https';
+}
+
+function trustedRequest(request, trustProxy) {
   const { origin, host, 'sec-fetch-site': site } = request.headers;
-  const protocol = request.socket.encrypted ? 'https' : 'http';
+  const protocol = requestIsSecure(request, trustProxy) ? 'https' : 'http';
   return site !== 'cross-site' && (!origin || origin === `${protocol}://${host}`);
+}
+
+function clientAddress(request, trustProxy) {
+  if (trustProxy) {
+    const forwarded = request.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',')[0].trim();
+  }
+  return request.socket.remoteAddress ?? '';
 }
 
 async function readJson(request) {
@@ -62,16 +77,27 @@ async function readJson(request) {
     if (size > JSON_LIMIT) throw Object.assign(new Error('Data terlalu besar.'), { status: 413 });
     parts.push(chunk);
   }
+  let data;
   try {
-    return JSON.parse(Buffer.concat(parts, size).toString('utf8'));
+    data = JSON.parse(Buffer.concat(parts, size).toString('utf8'));
   } catch {
     throw Object.assign(new Error('Data tidak valid.'), { status: 400 });
   }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw Object.assign(new Error('Data tidak valid.'), { status: 400 });
+  }
+  return data;
 }
 
-function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), sessionReader = (request) => readSession(db, request) } = {}) {
+function createLoFoServer({
+  db,
+  uploadsDir = join(__dirname, '..', 'uploads'),
+  sessionReader = (request) => readSession(db, request),
+  trustProxy = process.env.TRUST_PROXY === '1',
+} = {}) {
   let activeSubmissions = 0;
   const loginAttempts = new Map();
+  const registrationAttempts = new Map();
   return createServer({ requestTimeout: 60000 }, async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -85,7 +111,8 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
     const isAuthRoute = ['/api/register', '/api/login', '/api/logout'].includes(url.pathname);
     if (isAuthRoute && request.method === 'POST') {
       response.setHeader('Cache-Control', 'no-store');
-      if (!trustedRequest(request)) return sendJson(response, 403, { error: 'Permintaan ditolak.' });
+      if (!trustedRequest(request, trustProxy)) return sendJson(response, 403, { error: 'Permintaan ditolak.' });
+      const secure = requestIsSecure(request, trustProxy);
 
       if (url.pathname === '/api/logout') {
         try {
@@ -93,21 +120,33 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
         } catch (error) {
           console.error('LoFo logout:', error.code ?? error.message);
         }
-        response.setHeader('Set-Cookie', clearSessionCookie());
+        response.setHeader('Set-Cookie', clearSessionCookie(secure));
         response.writeHead(204);
         return response.end();
       }
 
       try {
         const body = await readJson(request);
+
         if (url.pathname === '/api/register') {
+          const address = clientAddress(request, trustProxy);
+          const now = Date.now();
+          const attempt = registrationAttempts.get(address);
+          if (attempt && attempt.resetAt > now && attempt.count >= REGISTER_LIMIT) {
+            response.setHeader('Retry-After', '3600');
+            return sendJson(response, 429, { error: 'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.' });
+          }
+          if (!attempt || attempt.resetAt <= now) registrationAttempts.set(address, { count: 1, resetAt: now + REGISTER_WINDOW_MS });
+          else attempt.count++;
+
           const user = await registerUser(db, validateRegistration(body));
           const { token, maxAge } = await createSession(db, user.id);
-          response.setHeader('Set-Cookie', sessionCookie(token, maxAge));
+          response.setHeader('Set-Cookie', sessionCookie(token, maxAge, secure));
           return sendJson(response, 201, { user });
         }
 
-        const key = request.socket.remoteAddress ?? '';
+        const credentials = validateLogin(body);
+        const key = `${clientAddress(request, trustProxy)}:${credentials.email}`;
         const now = Date.now();
         const record = loginAttempts.get(key);
         if (record && record.resetAt > now && record.count >= LOGIN_LIMIT) {
@@ -115,10 +154,10 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
           return sendJson(response, 429, { error: 'Terlalu banyak percobaan masuk. Coba lagi nanti.' });
         }
         try {
-          const user = await authenticateUser(db, validateLogin(body));
+          const user = await authenticateUser(db, credentials);
           loginAttempts.delete(key);
           const { token, maxAge } = await createSession(db, user.id, { remember: body.remember === true });
-          response.setHeader('Set-Cookie', sessionCookie(token, maxAge));
+          response.setHeader('Set-Cookie', sessionCookie(token, maxAge, secure));
           return sendJson(response, 200, { user });
         } catch (error) {
           if (error instanceof AuthError && error.status === 401) {
@@ -143,7 +182,7 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
         if (!request.readableEnded) response.setHeader('Connection', 'close');
         return sendJson(response, status, { error });
       };
-      if (!trustedRequest(request)) {
+      if (!trustedRequest(request, trustProxy)) {
         return reject(403, 'Kirim laporan dari halaman LoFo.');
       }
       let user;
@@ -206,6 +245,9 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
         return sendJson(response, 404, { error: 'Halaman tidak ditemukan.' });
       }
 
+      if (pages.has(file) && protectedPages.has(file)) {
+        response.setHeader('Cache-Control', 'no-store');
+      }
       if (pages.has(file) && (protectedPages.has(file) || authPages.has(file))) {
         const user = await sessionReader(request);
         if (authPages.has(file)) {
