@@ -103,16 +103,16 @@ async function readSubmission(request) {
   return { values: [title, description, type, category, location, occurredAt, dropoff || null], photos };
 }
 
-async function saveSubmission(db, uploadsDir, { values, photos }) {
+async function saveSubmission(db, uploadsDir, { values, photos }, userId) {
   const connection = await db.getConnection();
   const created = [];
   let committing = false;
   try {
     await connection.beginTransaction();
     const [result] = await connection.execute(`
-      INSERT INTO reports (title, description, type, category, location, occurred_at, dropoff)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `, values);
+      INSERT INTO reports (title, description, type, category, location, occurred_at, dropoff, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `, [...values, userId]);
     if (photos.length) await mkdir(uploadsDir, { recursive: true, mode: 0o700 });
     for (const photo of photos) {
       const key = `${randomUUID()}.jpg`;

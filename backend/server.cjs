@@ -21,6 +21,16 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
 };
+const protectedPages = new Map([
+  ['dashboard.html', 'admin'],
+  ['lapor.html', 'user'],
+  ['lapor-hilang.html', 'user'],
+  ['lapor-temuan.html', 'user'],
+  ['klaim.html', 'user'],
+  ['laporan-saya.html', 'user'],
+  ['notifikasi.html', 'user'],
+]);
+const authPages = new Set(['masuk.html', 'daftar.html']);
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LIMIT = 10;
 const JSON_LIMIT = 16 * 1024;
@@ -28,6 +38,11 @@ const JSON_LIMIT = 16 * 1024;
 function sendJson(response, status, data) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   response.end(JSON.stringify(data));
+}
+
+function redirect(response, location) {
+  response.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  response.end();
 }
 
 function trustedRequest(request) {
@@ -131,13 +146,21 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
       if (!trustedRequest(request)) {
         return reject(403, 'Kirim laporan dari halaman LoFo.');
       }
+      let user;
+      try {
+        user = await sessionReader(request);
+      } catch (error) {
+        console.error('LoFo session:', error.code ?? error.message);
+        return reject(500, 'Terjadi kesalahan pada server.');
+      }
+      if (!user) return reject(401, 'Masuk dulu untuk mengirim laporan.');
       if (activeSubmissions >= 4) {
         response.setHeader('Retry-After', '5');
         return reject(503, 'Server sedang sibuk. Tunggu beberapa detik lalu coba lagi.');
       }
       activeSubmissions++;
       try {
-        const report = await saveSubmission(db, uploadsDir, await readSubmission(request));
+        const report = await saveSubmission(db, uploadsDir, await readSubmission(request), user.id);
         return sendJson(response, 201, { report });
       } catch (error) {
         if (error instanceof SubmissionError) return reject(error.status, error.message);
@@ -181,6 +204,17 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), s
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       if (!pages.has(file) && !assets.has(file)) {
         return sendJson(response, 404, { error: 'Halaman tidak ditemukan.' });
+      }
+
+      if (pages.has(file) && (protectedPages.has(file) || authPages.has(file))) {
+        const user = await sessionReader(request);
+        if (authPages.has(file)) {
+          if (user) return redirect(response, user.role === 'admin' ? '/dashboard.html' : '/index.html');
+        } else if (!user) {
+          return redirect(response, '/masuk.html');
+        } else if (protectedPages.get(file) === 'admin' && user.role !== 'admin') {
+          return redirect(response, '/index.html');
+        }
       }
 
       const body = await readFile(join(webRoot, file));

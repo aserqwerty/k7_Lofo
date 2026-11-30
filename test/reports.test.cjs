@@ -16,8 +16,10 @@ function reportForm(type, photos = []) {
   return form;
 }
 
-async function withServer(t, dependencies) {
-  const server = createLoFoServer(dependencies);
+const defaultSession = { id: 1, name: 'Tes', email: 'tes@lofo.id', role: 'user' };
+
+async function withServer(t, dependencies = {}) {
+  const server = createLoFoServer({ sessionReader: async () => defaultSession, ...dependencies });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -93,8 +95,45 @@ test('server menyajikan halaman dan aset tanpa membuka file internal', async (t)
   }
 });
 
+test('halaman terkunci mengalihkan pengunjung tanpa login ke halaman masuk', async (t) => {
+  const url = await withServer(t, { sessionReader: async () => null });
+  for (const path of ['/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/klaim.html', '/laporan-saya.html', '/notifikasi.html', '/dashboard.html']) {
+    const response = await fetch(url + path, { redirect: 'manual' });
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get('location'), '/masuk.html', path);
+  }
+});
+
+test('dashboard hanya dapat dibuka admin', async (t) => {
+  const userUrl = await withServer(t, { sessionReader: async () => ({ id: 1, name: 'User', email: 'user@lofo.id', role: 'user' }) });
+  const denied = await fetch(`${userUrl}/dashboard.html`, { redirect: 'manual' });
+  assert.equal(denied.status, 302);
+  assert.equal(denied.headers.get('location'), '/index.html');
+
+  const adminUrl = await withServer(t, { sessionReader: async () => ({ id: 2, name: 'Admin', email: 'admin@lofo.id', role: 'admin' }) });
+  assert.equal((await fetch(`${adminUrl}/dashboard.html`)).status, 200);
+});
+
+test('halaman masuk dan daftar dialihkan bila sudah login', async (t) => {
+  const userUrl = await withServer(t, { sessionReader: async () => ({ id: 1, name: 'User', email: 'user@lofo.id', role: 'user' }) });
+  const userResponse = await fetch(`${userUrl}/masuk.html`, { redirect: 'manual' });
+  assert.equal(userResponse.status, 302);
+  assert.equal(userResponse.headers.get('location'), '/index.html');
+  assert.equal((await fetch(`${userUrl}/daftar.html`, { redirect: 'manual' })).headers.get('location'), '/index.html');
+
+  const adminUrl = await withServer(t, { sessionReader: async () => ({ id: 2, name: 'Admin', email: 'admin@lofo.id', role: 'admin' }) });
+  assert.equal((await fetch(`${adminUrl}/masuk.html`, { redirect: 'manual' })).headers.get('location'), '/dashboard.html');
+});
+
+test('pengiriman laporan tanpa sesi ditolak 401', async (t) => {
+  const url = await withServer(t, { sessionReader: async () => null });
+  const response = await fetch(`${url}/api/reports`, { method: 'POST', body: reportForm('hilang') });
+  assert.equal(response.status, 401);
+  assert.equal(typeof (await response.json()).error, 'string');
+});
+
 test('halaman prototipe tidak menampilkan data akun dan laporan contoh', async (t) => {
-  const url = await withServer(t);
+  const url = await withServer(t, { sessionReader: async () => ({ id: 2, name: 'Admin', email: 'admin@lofo.id', role: 'admin' }) });
   for (const path of ['/detail.html', '/dashboard.html', '/klaim.html', '/notifikasi.html', '/masuk.html']) {
     const html = await (await fetch(url + path)).text();
     assert.doesNotMatch(html, /iPhone 13 Pro|Achmad Ghozali|achmad@lofo\.id|lofopassword/, path);
@@ -117,6 +156,7 @@ test('API membaca database MySQL kosong dan menerapkan filter pada data tes teri
   try {
     await admin.changeUser({ database: schema });
     await admin.query(await readFile(join(__dirname, '../backend/schema.sql'), 'utf8'));
+    await admin.execute("INSERT INTO users (id, name, email, password_hash) VALUES (1, 'Tes', 'tes@lofo.id', 'scrypt$uji$uji')");
     const uploadsDir = await mkdtemp(join(tmpdir(), 'lofo-uploads-'));
     const pool = mysql.createPool({ ...options, database: schema });
     t.after(async () => {
