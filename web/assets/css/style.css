@@ -858,27 +858,6 @@ button { cursor: pointer; border: 0; background: none; }
 .auth-legal { font-size: 11.5px; color: var(--muted-2); text-align: center; margin-top: 16px; line-height: 1.5; }
 .auth-legal a { color: var(--muted); text-decoration: underline; }
 
-/* Indikator kekuatan sandi */
-.pw-meter { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
-.pw-meter__bar {
-  height: 4px;
-  border-radius: var(--r-full);
-  background: var(--border);
-  overflow: hidden;
-}
-.pw-meter__fill {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--border);
-  transition: width .2s, background .2s;
-}
-.pw-meter[data-level="1"] .pw-meter__fill { width: 33.33%; background: var(--danger); }
-.pw-meter[data-level="2"] .pw-meter__fill { width: 66.66%; background: var(--primary); }
-.pw-meter[data-level="3"] .pw-meter__fill { width: 100%; background: var(--found); }
-.pw-meter__label { font-size: 11.5px; font-weight: 700; line-height: 1.4; color: var(--muted); }
-
 /* Step indicator */
 .steps { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .steps__bar { flex: 1; height: 5px; border-radius: var(--r-full); background: var(--border); overflow: hidden; }

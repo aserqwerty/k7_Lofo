@@ -142,7 +142,7 @@ Belum tersedia pada versi ini.
 |---|---|---|
 | `index.html` | Beranda | Hero, statistik, 3 langkah kerja, kategori populer, laporan terbaru. |
 | `masuk.html` | Login | Form masuk pengguna dengan opsi "Ingat saya". |
-| `daftar.html` | Registrasi | Form pendaftaran akun + indikator kekuatan kata sandi. |
+| `daftar.html` | Registrasi | Form pendaftaran akun. |
 | `cari.html` | Cari Barang | Pencarian real-time, filter kategori & status, kartu hasil. |
 | `detail.html` | Detail Barang | Foto, deskripsi, informasi barang, data pelapor, barang mirip. |
 | `lapor-hilang.html` | Lapor Hilang | Formulir pelaporan barang hilang. |
@@ -207,7 +207,7 @@ k7_Lofo/
 |---|---|
 | UI 10 halaman (desktop & mobile) | ✅ Selesai |
 | Pencarian & filter kategori/status | ✅ Berjalan (data dummy) |
-| Validasi form & indikator kata sandi | ✅ Berjalan (client-side) |
+| Validasi form | ✅ Berjalan (client-side) |
 | Login & registrasi | ✅ Berjalan (sesi database, scrypt) |
 | Backend & database | ✅ Berjalan (laporan, pencarian, akun) |
 | OTP WhatsApp | ⬜ Belum |
@@ -222,7 +222,7 @@ k7_Lofo/
 - [x] Desain dan implementasi antarmuka 10 halaman
 - [x] Navbar, bottom navigation, dan footer responsif
 - [x] Pencarian real-time dan filter kategori/status
-- [x] Validasi form, toast, dan indikator kekuatan kata sandi
+- [x] Validasi form dan toast
 - [x] API backend dan skema database (`users`, `sessions`, `reports`, `report_photos`)
 - [x] Autentikasi sesi database, scrypt, dan proteksi halaman berbasis role
 - [x] Unggah foto laporan (maks. 5 MB per foto)

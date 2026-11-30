@@ -102,6 +102,8 @@ test('form autentikasi memakai field yang dikenali API', async (t) => {
   assert.match(register, /data-auth="register"/);
   assert.match(register, /name="name"/);
   assert.match(register, /name="terms"/);
+  assert.doesNotMatch(register, /pw-meter/);
+  assert.doesNotMatch(register, /data-pw/);
   const login = await (await fetch(`${url}/masuk.html`)).text();
   assert.match(login, /data-auth="login"/);
   assert.match(login, /name="remember"/);

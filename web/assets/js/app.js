@@ -2,7 +2,7 @@
    LoFo — Website Behaviour
    - Ikon SVG inline (tanpa dependency)
    - Injeksi header + bottom nav + footer
-   - Interaksi: filter, tab, modal, validasi form, toast, kekuatan sandi
+   - Interaksi: filter, tab, modal, validasi form, toast
    ========================================================================== */
 (function () {
   'use strict';
@@ -298,31 +298,6 @@
     });
   }
 
-  function bindPasswordMeter() {
-    var pw = document.querySelector('[data-pw]');
-    var meter = document.querySelector('.pw-meter');
-    var label = document.querySelector('[data-pw-label]');
-    if (!pw || !meter) return;
-
-    pw.addEventListener('input', function () {
-      var v = pw.value;
-      var score = 0;
-      if (v.length >= 8) score++;
-      if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
-      if (/[0-9]/.test(v) && /[^A-Za-z0-9]/.test(v)) score++;
-
-      // Pastikan sandi yang diisi selalu menampilkan minimal 1 bar (tidak "kosong")
-      var level = v ? Math.max(score, 1) : 0;
-
-      meter.setAttribute('data-level', String(level));
-      if (label) {
-        label.textContent = v
-          ? 'Kekuatan sandi: ' + (score >= 3 ? 'Kuat' : score === 2 ? 'Sedang' : 'Lemah')
-          : 'Minimal 8 karakter, campur huruf & angka.';
-      }
-    });
-  }
-
   function bindForms() {
     document.querySelectorAll('form[data-validate]').forEach(function (form) {
       form.addEventListener('submit', function (e) {
@@ -405,7 +380,6 @@
     bindChips();
     bindSearch();
     bindTabs();
-    bindPasswordMeter();
     bindForms();
     bindTogglePassword();
     bindMisc();
