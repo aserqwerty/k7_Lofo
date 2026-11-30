@@ -369,6 +369,7 @@ button { cursor: pointer; border: 0; background: none; }
 
 .field__hint { font-size: 12px; color: var(--muted); }
 .field__error { font-size: 12px; color: var(--danger); font-weight: 600; display: none; }
+.form-error { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: var(--danger); font-size: 13px; font-weight: 600; }
 .field.is-invalid .input,
 .field.is-invalid .select,
 .field.is-invalid .textarea { border-color: var(--danger); }

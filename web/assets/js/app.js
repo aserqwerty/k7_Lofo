@@ -160,6 +160,41 @@
   }
 
   /* ----------------------------------------------------------------------
+     5b. AKUN
+     ---------------------------------------------------------------------- */
+  function renderAccount() {
+    var actions = document.querySelector('.topbar__actions');
+    if (!actions || !window.fetch) return;
+
+    fetch('/api/me', { headers: { Accept: 'application/json' } })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data || !data.user) return;
+        actions.querySelectorAll('a[href="masuk.html"], a[href="daftar.html"]').forEach(function (link) {
+          link.remove();
+        });
+
+        var greeting = document.createElement('span');
+        greeting.className = 'small muted';
+        greeting.textContent = 'Halo, ' + data.user.name;
+
+        var logout = document.createElement('button');
+        logout.type = 'button';
+        logout.className = 'btn btn--ghost btn--sm';
+        logout.textContent = 'Keluar';
+        logout.addEventListener('click', function () {
+          logout.disabled = true;
+          fetch('/api/logout', { method: 'POST' }).finally(function () {
+            window.location.href = 'index.html';
+          });
+        });
+
+        actions.append(greeting, logout);
+      })
+      .catch(function () {});
+  }
+
+  /* ----------------------------------------------------------------------
      6. TOAST
      ---------------------------------------------------------------------- */
   var toastTimer;
@@ -360,6 +395,7 @@
     renderHeader();
     renderBottomNav();
     renderFooter();
+    renderAccount();
 
     // Ganti placeholder ikon: <span data-icon="home"></span>
     document.querySelectorAll('[data-icon]').forEach(function (el) {

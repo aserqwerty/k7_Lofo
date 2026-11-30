@@ -15,7 +15,7 @@ const pages = new Set([
   'lapor-hilang.html', 'lapor-temuan.html', 'klaim.html', 'notifikasi.html', 'dashboard.html',
   'lapor.html', 'laporan-saya.html', 'tentang.html',
 ]);
-const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js']);
+const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js']);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',

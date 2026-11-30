@@ -87,7 +87,7 @@ test('unggahan dibersihkan jika commit dibatalkan karena deadlock, bukan jika ha
 
 test('server menyajikan halaman dan aset tanpa membuka file internal', async (t) => {
   const url = await withServer(t);
-  for (const path of ['/', '/cari.html', '/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/laporan-saya.html', '/tentang.html', '/assets/css/style.css', '/assets/js/cari.js', '/assets/js/beranda.js', '/assets/js/lapor.js']) {
+  for (const path of ['/', '/cari.html', '/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/laporan-saya.html', '/tentang.html', '/assets/css/style.css', '/assets/js/app.js', '/assets/js/auth.js', '/assets/js/cari.js', '/assets/js/beranda.js', '/assets/js/lapor.js']) {
     assert.equal((await fetch(url + path)).status, 200, path);
   }
   for (const path of ['/backend/schema.sql', '/backend/lofo.db', '/.env']) {
