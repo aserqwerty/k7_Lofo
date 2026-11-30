@@ -44,7 +44,7 @@ Sebelumnya, proses ini berjalan manual: laporan tersebar di grup WhatsApp, baran
 
 | Fitur | Deskripsi |
 |---|---|
-| Registrasi akun | Daftar dengan nama, email, nomor WhatsApp, dan kata sandi. |
+| Registrasi akun | Daftar dengan nama, email, dan kata sandi. |
 | Login & logout | Masuk menggunakan email dan kata sandi. |
 | Lapor barang hilang | Terbitkan laporan kehilangan berisi ciri barang, lokasi, waktu, dan foto. |
 | Lapor barang temuan | Laporkan barang yang ditemukan beserta pos penitipan (*drop-off*) resmi. |
@@ -82,64 +82,57 @@ Sebelumnya, proses ini berjalan manual: laporan tersebar di grup WhatsApp, baran
 
 ## 🚀 Cara Menjalankan
 
-Proyek ini belum membutuhkan *build tools* atau dependensi. Semua halaman berjalan langsung di browser.
+Aplikasi membutuhkan **Node.js 24+** dan **MySQL** (XAMPP). Login, laporan, dan pencarian berjalan lewat server Node. Membuka file HTML langsung atau memakai Live Server tidak akan menghubungkan API.
 
-### Opsi 1 — Buka langsung
-
-Buka file `web/index.html` di browser.
-
-### Opsi 2 — Local server (disarankan)
+1. Ikuti langkah database dan `GRANT` pada **`.env.example`**.
+2. Salin `.env.example` menjadi `.env`, lalu isi `DB_PASSWORD`.
+3. Jalankan dari root repository:
 
 ```bash
-# dari root repository
-cd web
-
-# Python 3
-python -m http.server 8000
+npm ci
+npm start
 ```
 
-Lalu buka **http://localhost:8000** di browser.
+4. Buka **http://127.0.0.1:3000/**.
+5. Daftar akun lewat halaman **Daftar**, atau buat admin:
 
-### Opsi 3 — VS Code Live Server
+```bash
+npm run create-admin -- admin@lofo.id "KataSandiKuat123" "Nama Admin"
+```
 
-Klik kanan `web/index.html` → **Open with Live Server**.
-
-> Halaman akan terbuka di `http://127.0.0.1:5500/web/index.html`.
+> Database lama: jalankan `backend/migrations/001-report-submission.sql` lalu `backend/migrations/002-auth.sql` **sekali**. Untuk instalasi baru, cukup impor `backend/schema.sql`.
 
 ---
 
-## 🔐 Cara Login
+## 🔐 Login & Peran Akun
 
-Buka halaman **`web/masuk.html`** (atau klik tombol **Masuk** pada navbar).
+Autentikasi memakai sesi database dan cookie `HttpOnly`. Kata sandi di-hash dengan **scrypt** bawaan Node.js. Tidak ada akun demo bawaan.
 
-### Akun demo
+### Pengguna biasa
 
-| Field | Nilai |
-|---|---|
-| Email | `achmad@lofo.id` |
-| Kata sandi | `lofopassword` |
+Daftar di **`daftar.html`** (nama, email, kata sandi minimal 8 karakter), lalu masuk di **`masuk.html`**. Setelah masuk, pengguna diarahkan ke beranda.
 
-Kredensial di atas sudah terisi otomatis di form. Langkah login:
+### Admin
 
-1. Buka `web/masuk.html`.
-2. Pastikan email dan kata sandi terisi (atau masukkan kredensial lain yang valid).
-3. Klik **Masuk ke Akun**.
-4. Akan muncul notifikasi *"Berhasil masuk. Selamat datang kembali!"*.
+Admin tidak bisa mendaftar dari web. Buat lewat terminal:
 
-> [!IMPORTANT]
-> Autentikasi saat ini **masih simulasi frontend**. Form hanya memvalidasi format email dan kolom wajib, lalu menampilkan notifikasi sukses — belum ada sesi, database, atau pengalihan halaman. Jangan gunakan kata sandi asli.
+```bash
+npm run create-admin -- admin@lofo.id "KataSandiKuat123" "Nama Admin"
+```
 
-### Login sebagai Admin
+Login admin diarahkan ke **`dashboard.html`**. Pengguna biasa yang membuka dashboard dialihkan ke beranda.
 
-Halaman admin saat ini dapat diakses langsung melalui **`web/dashboard.html`**. Belum ada pemisahan hak akses berbasis *role*, sehingga halaman ini belum dilindungi.
+### Halaman yang perlu login
 
-### Registrasi akun baru
+`lapor.html`, `lapor-hilang.html`, `lapor-temuan.html`, `klaim.html`, `laporan-saya.html`, dan `notifikasi.html`. Pengunjung tanpa sesi dialihkan ke `masuk.html` oleh server.
 
-Buka **`web/daftar.html`**, isi nama, email, nomor WhatsApp, dan kata sandi (minimal 8 karakter). Form sudah dilengkapi indikator kekuatan kata sandi. Alur OTP WhatsApp belum diimplementasikan pada versi frontend ini.
+### Batas percobaan
+
+Login dibatasi 10 percobaan per 15 menit untuk kombinasi IP + email. Pendaftaran dibatasi 10 akun per jam per IP.
 
 ### Lupa kata sandi
 
-Tautan **"Lupa kata sandi?"** pada halaman login masih berupa simulasi dan hanya menampilkan notifikasi.
+Belum tersedia pada versi ini.
 
 ---
 
@@ -148,8 +141,8 @@ Tautan **"Lupa kata sandi?"** pada halaman login masih berupa simulasi dan hanya
 | File | Halaman | Fungsi |
 |---|---|---|
 | `index.html` | Beranda | Hero, statistik, 3 langkah kerja, kategori populer, laporan terbaru. |
-| `masuk.html` | Login | Form masuk pengguna dengan akun demo dan opsi "Ingat saya". |
-| `daftar.html` | Registrasi | Form pendaftaran akun + indikator kekuatan kata sandi. |
+| `masuk.html` | Login | Form masuk pengguna dengan opsi "Ingat saya". |
+| `daftar.html` | Registrasi | Form pendaftaran akun. |
 | `cari.html` | Cari Barang | Pencarian real-time, filter kategori & status, kartu hasil. |
 | `detail.html` | Detail Barang | Foto, deskripsi, informasi barang, data pelapor, barang mirip. |
 | `lapor-hilang.html` | Lapor Hilang | Formulir pelaporan barang hilang. |
@@ -214,13 +207,13 @@ k7_Lofo/
 |---|---|
 | UI 10 halaman (desktop & mobile) | ✅ Selesai |
 | Pencarian & filter kategori/status | ✅ Berjalan (data dummy) |
-| Validasi form & indikator kata sandi | ✅ Berjalan (client-side) |
-| Login & registrasi | 🟡 Simulasi frontend |
-| Backend & database | ⬜ Belum |
+| Validasi form | ✅ Berjalan (client-side) |
+| Login & registrasi | ✅ Berjalan (sesi database, scrypt) |
+| Backend & database | ✅ Berjalan (laporan, pencarian, akun) |
 | OTP WhatsApp | ⬜ Belum |
 | Auto-matching | ⬜ Belum |
 | Donasi QRIS | ⬜ Belum |
-| Proteksi role admin | ⬜ Belum |
+| Proteksi role admin | ✅ Berjalan (sesi + role) |
 
 ---
 
@@ -229,14 +222,14 @@ k7_Lofo/
 - [x] Desain dan implementasi antarmuka 10 halaman
 - [x] Navbar, bottom navigation, dan footer responsif
 - [x] Pencarian real-time dan filter kategori/status
-- [x] Validasi form, toast, dan indikator kekuatan kata sandi
-- [ ] API backend dan skema database (`users`, `reports`, `claims`, `dropoff_locations`, `notifications`, `donations`)
-- [ ] Autentikasi JWT, Bcrypt, dan OTP WhatsApp 6 digit
-- [ ] Unggah foto barang (maks. 5 MB)
+- [x] Validasi form dan toast
+- [x] API backend dan skema database (`users`, `sessions`, `reports`, `report_photos`)
+- [x] Autentikasi sesi database, scrypt, dan proteksi halaman berbasis role
+- [x] Unggah foto laporan (maks. 5 MB per foto)
+- [ ] OTP WhatsApp 6 digit
 - [ ] Auto-matching dengan ambang kecocokan ≥ 70%
 - [ ] Verifikasi klaim dan moderasi oleh admin
 - [ ] Donasi sukarela QRIS 2-state
-- [ ] Proteksi halaman berdasarkan role
 - [ ] Pengujian (unit & end-to-end)
 
 ---
