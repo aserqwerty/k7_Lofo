@@ -4,6 +4,10 @@ const { extname, join } = require('node:path');
 const mysql = require('mysql2/promise');
 const { searchReports } = require('./reports.cjs');
 const { categories, readSubmission, saveSubmission, SubmissionError } = require('./submission.cjs');
+const {
+  AuthError, authenticateUser, clearSessionCookie, createSession, deleteSession,
+  readSession, registerUser, sessionCookie, validateLogin, validateRegistration,
+} = require('./auth.cjs');
 
 const webRoot = join(__dirname, '..', 'web');
 const pages = new Set([
@@ -17,14 +21,42 @@ const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
 };
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LIMIT = 10;
+const JSON_LIMIT = 16 * 1024;
 
 function sendJson(response, status, data) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   response.end(JSON.stringify(data));
 }
 
-function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads') } = {}) {
+function trustedRequest(request) {
+  const { origin, host, 'sec-fetch-site': site } = request.headers;
+  const protocol = request.socket.encrypted ? 'https' : 'http';
+  return site !== 'cross-site' && (!origin || origin === `${protocol}://${host}`);
+}
+
+async function readJson(request) {
+  if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+    throw Object.assign(new Error('Gunakan format JSON.'), { status: 415 });
+  }
+  const parts = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > JSON_LIMIT) throw Object.assign(new Error('Data terlalu besar.'), { status: 413 });
+    parts.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts, size).toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('Data tidak valid.'), { status: 400 });
+  }
+}
+
+function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads'), sessionReader = (request) => readSession(db, request) } = {}) {
   let activeSubmissions = 0;
+  const loginAttempts = new Map();
   return createServer({ requestTimeout: 60000 }, async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -35,15 +67,68 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads') } 
       return sendJson(response, 400, { error: 'Alamat permintaan tidak valid.' });
     }
 
+    const isAuthRoute = ['/api/register', '/api/login', '/api/logout'].includes(url.pathname);
+    if (isAuthRoute && request.method === 'POST') {
+      response.setHeader('Cache-Control', 'no-store');
+      if (!trustedRequest(request)) return sendJson(response, 403, { error: 'Permintaan ditolak.' });
+
+      if (url.pathname === '/api/logout') {
+        try {
+          await deleteSession(db, request);
+        } catch (error) {
+          console.error('LoFo logout:', error.code ?? error.message);
+        }
+        response.setHeader('Set-Cookie', clearSessionCookie());
+        response.writeHead(204);
+        return response.end();
+      }
+
+      try {
+        const body = await readJson(request);
+        if (url.pathname === '/api/register') {
+          const user = await registerUser(db, validateRegistration(body));
+          const { token, maxAge } = await createSession(db, user.id);
+          response.setHeader('Set-Cookie', sessionCookie(token, maxAge));
+          return sendJson(response, 201, { user });
+        }
+
+        const key = request.socket.remoteAddress ?? '';
+        const now = Date.now();
+        const record = loginAttempts.get(key);
+        if (record && record.resetAt > now && record.count >= LOGIN_LIMIT) {
+          response.setHeader('Retry-After', '900');
+          return sendJson(response, 429, { error: 'Terlalu banyak percobaan masuk. Coba lagi nanti.' });
+        }
+        try {
+          const user = await authenticateUser(db, validateLogin(body));
+          loginAttempts.delete(key);
+          const { token, maxAge } = await createSession(db, user.id, { remember: body.remember === true });
+          response.setHeader('Set-Cookie', sessionCookie(token, maxAge));
+          return sendJson(response, 200, { user });
+        } catch (error) {
+          if (error instanceof AuthError && error.status === 401) {
+            const current = loginAttempts.get(key);
+            if (!current || current.resetAt <= now) loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+            else current.count++;
+          }
+          throw error;
+        }
+      } catch (error) {
+        if (error instanceof AuthError || error.status) {
+          return sendJson(response, error.status, { error: error.message });
+        }
+        console.error('LoFo auth:', error.code ?? error.message);
+        return sendJson(response, 500, { error: 'Terjadi kesalahan pada server.' });
+      }
+    }
+
     if (url.pathname === '/api/reports' && request.method === 'POST') {
       response.setHeader('Cache-Control', 'no-store');
       const reject = (status, error) => {
         if (!request.readableEnded) response.setHeader('Connection', 'close');
         return sendJson(response, status, { error });
       };
-      const { origin, host, 'sec-fetch-site': site } = request.headers;
-      const protocol = request.socket.encrypted ? 'https' : 'http';
-      if (site === 'cross-site' || (origin && origin !== `${protocol}://${host}`)) {
+      if (!trustedRequest(request)) {
         return reject(403, 'Kirim laporan dari halaman LoFo.');
       }
       if (activeSubmissions >= 4) {
@@ -68,6 +153,13 @@ function createLoFoServer({ db, uploadsDir = join(__dirname, '..', 'uploads') } 
     }
 
     try {
+      if (url.pathname === '/api/me') {
+        response.setHeader('Cache-Control', 'no-store');
+        const user = await sessionReader(request);
+        if (!user) return sendJson(response, 401, { error: 'Belum masuk.' });
+        return sendJson(response, 200, { user });
+      }
+
       if (url.pathname === '/api/reports') {
         const { searchParams } = url;
         const q = (searchParams.get('q') ?? '').trim();
