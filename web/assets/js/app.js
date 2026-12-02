@@ -2,7 +2,7 @@
    LoFo — Website Behaviour
    - Ikon SVG inline (tanpa dependency)
    - Injeksi header + bottom nav + footer
-   - Interaksi: filter, tab, modal, validasi form, toast, kekuatan sandi
+   - Interaksi: filter, tab, modal, validasi form, toast
    ========================================================================== */
 (function () {
   'use strict';
@@ -160,6 +160,41 @@
   }
 
   /* ----------------------------------------------------------------------
+     5b. AKUN
+     ---------------------------------------------------------------------- */
+  function renderAccount() {
+    var actions = document.querySelector('.topbar__actions');
+    if (!actions || !window.fetch) return;
+
+    fetch('/api/me', { headers: { Accept: 'application/json' } })
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data || !data.user) return;
+        actions.querySelectorAll('a[href="masuk.html"], a[href="daftar.html"]').forEach(function (link) {
+          link.remove();
+        });
+
+        var greeting = document.createElement('span');
+        greeting.className = 'small muted';
+        greeting.textContent = 'Halo, ' + data.user.name;
+
+        var logout = document.createElement('button');
+        logout.type = 'button';
+        logout.className = 'btn btn--ghost btn--sm';
+        logout.textContent = 'Keluar';
+        logout.addEventListener('click', function () {
+          logout.disabled = true;
+          fetch('/api/logout', { method: 'POST' }).finally(function () {
+            window.location.href = 'index.html';
+          });
+        });
+
+        actions.append(greeting, logout);
+      })
+      .catch(function () {});
+  }
+
+  /* ----------------------------------------------------------------------
      6. TOAST
      ---------------------------------------------------------------------- */
   var toastTimer;
@@ -263,31 +298,6 @@
     });
   }
 
-  function bindPasswordMeter() {
-    var pw = document.querySelector('[data-pw]');
-    var meter = document.querySelector('.pw-meter');
-    var label = document.querySelector('[data-pw-label]');
-    if (!pw || !meter) return;
-
-    pw.addEventListener('input', function () {
-      var v = pw.value;
-      var score = 0;
-      if (v.length >= 8) score++;
-      if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
-      if (/[0-9]/.test(v) && /[^A-Za-z0-9]/.test(v)) score++;
-
-      // Pastikan sandi yang diisi selalu menampilkan minimal 1 bar (tidak "kosong")
-      var level = v ? Math.max(score, 1) : 0;
-
-      meter.setAttribute('data-level', String(level));
-      if (label) {
-        label.textContent = v
-          ? 'Kekuatan sandi: ' + (score >= 3 ? 'Kuat' : score === 2 ? 'Sedang' : 'Lemah')
-          : 'Minimal 8 karakter, campur huruf & angka.';
-      }
-    });
-  }
-
   function bindForms() {
     document.querySelectorAll('form[data-validate]').forEach(function (form) {
       form.addEventListener('submit', function (e) {
@@ -360,6 +370,7 @@
     renderHeader();
     renderBottomNav();
     renderFooter();
+    renderAccount();
 
     // Ganti placeholder ikon: <span data-icon="home"></span>
     document.querySelectorAll('[data-icon]').forEach(function (el) {
@@ -369,7 +380,6 @@
     bindChips();
     bindSearch();
     bindTabs();
-    bindPasswordMeter();
     bindForms();
     bindTogglePassword();
     bindMisc();

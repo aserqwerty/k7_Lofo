@@ -21,3 +21,6 @@ __pycache__/
 _preview/
 .DS_Store
 Thumbs.db
+
+# Local agent workspace
+.superpowers/

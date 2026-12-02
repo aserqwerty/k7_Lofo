@@ -69,48 +69,45 @@
       </div>
 
       <h1>Buat akun baru</h1>
-      <p>Pendaftaran belum tersedia. Verifikasi WhatsApp hanya digunakan saat pendaftaran.</p>
+      <p>Daftar untuk melaporkan dan mengklaim barang hilang di kampus.</p>
 
-      <form class="stack-sm" style="margin-top:20px" method="post" novalidate data-validate autocomplete="off">
+      <form class="stack-sm" style="margin-top:20px" method="post" novalidate data-auth="register" autocomplete="on">
 
         <div class="field">
-          <label for="nama">Nama Lengkap</label>
-          <input class="input" type="text" id="nama" name="nama" placeholder="Nama lengkap" disabled>
+          <label for="name">Nama Lengkap</label>
+          <input class="input" type="text" id="name" name="name" placeholder="Nama lengkap" required maxlength="100" autocomplete="name">
           <span class="field__error">Nama lengkap wajib diisi.</span>
         </div>
 
         <div class="field">
           <label for="email">Alamat Email</label>
-          <input class="input" type="email" id="email" name="email" placeholder="nama@email.com" disabled>
+          <input class="input" type="email" id="email" name="email" placeholder="nama@email.com" required maxlength="254" autocomplete="email">
           <span class="field__error">Masukkan alamat email yang valid.</span>
         </div>
 
         <div class="field">
           <label for="password">Kata Sandi</label>
           <div style="position:relative">
-            <input class="input" type="password" id="password" name="password" placeholder="Minimal 8 karakter" disabled style="padding-right:48px">
+            <input class="input" type="password" id="password" name="password" placeholder="Minimal 8 karakter" required minlength="8" maxlength="200" autocomplete="new-password" style="padding-right:48px">
             <button type="button" class="icon-btn" data-toggle-pw="password" aria-label="Tampilkan kata sandi"
                     style="position:absolute;right:2px;top:2px;width:42px;height:42px">
               <span data-icon="eye"></span>
             </button>
-          </div>
-          <!-- Indikator kekuatan sandi -->
-          <div class="pw-meter" aria-live="polite">
-            <div class="pw-meter__bar"><span class="pw-meter__fill" data-pw-fill></span></div>
-            <span class="pw-meter__label" data-pw-label>Masukkan kata sandi</span>
           </div>
           <span class="field__error">Kata sandi minimal 8 karakter.</span>
         </div>
 
         <div class="field">
           <label class="checkline" style="font-size:13px;align-items:flex-start">
-            <input type="checkbox" name="terms" disabled style="margin-top:3px">
+            <input type="checkbox" name="terms" required style="margin-top:3px">
             <span>Saya menyetujui <a href="#">Syarat &amp; Ketentuan</a> serta <a href="#">Kebijakan Privasi</a> LoFo. <span class="req">*</span></span>
           </label>
           <span class="field__error">Kamu harus menyetujui syarat &amp; ketentuan.</span>
         </div>
 
-        <button class="btn btn--primary btn--block" type="submit" disabled style="margin-top:6px">Daftar Akun Sekarang</button>
+        <p class="form-error" id="auth-error" role="alert" hidden></p>
+
+        <button class="btn btn--primary btn--block" type="submit" style="margin-top:6px">Daftar Akun Sekarang</button>
       </form>
 
       <div class="auth-divider">atau</div>
@@ -134,5 +131,6 @@
 
 <div id="site-bottomnav"></div>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/auth.js"></script>
 </body>
 </html>

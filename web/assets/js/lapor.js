@@ -159,6 +159,11 @@
     try {
       const response = await fetch(form.action, { method: 'POST', body });
       const result = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        message('lapor-error', 'Sesi kamu berakhir. Mengalihkan ke halaman masuk…');
+        window.setTimeout(() => { window.location.href = 'masuk.html'; }, 1200);
+        return;
+      }
       if (response.status !== 201 || !Number.isInteger(result.report?.id) || result.report?.status !== 'pending') {
         throw new Error(typeof result.error === 'string' ? result.error : 'Penyimpanan laporan belum dapat dikonfirmasi.');
       }
