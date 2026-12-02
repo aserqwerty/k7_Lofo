@@ -239,7 +239,7 @@ k7_Lofo/
 | Nama | NIM |
 |---|---|
 | Achmad Ghozali | 2411083001 |
-| Fadila Aulia | 2411081007 |
+| Fadilah Aulia | 2411081007 |
 | Amelia Amanatul Islam | 2411082002 |
 
 **Mata Kuliah:** Proyek
