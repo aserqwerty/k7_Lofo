@@ -7,6 +7,7 @@
 Platform *lost & found* berbasis web untuk lingkungan **Politeknik Negeri Padang** — melaporkan, mencari, mencocokkan, dan mengklaim barang hilang dalam satu tempat.
 
 ![Status](https://img.shields.io/badge/status-frontend%20prototype-FB923C)
+![Kelompok](https://img.shields.io/badge/Kelompok-7-FB923C)
 ![HTML5](https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?logo=css3&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black)
@@ -97,7 +98,7 @@ npm start
 5. Daftar akun lewat halaman **Daftar**, atau buat admin:
 
 ```bash
-npm run create-admin -- admin@lofo.id "KataSandiKuat123" "Nama Admin"
+npm run create-admin -- admin@lofo.id "adminlofo123" "Nama Admin"
 ```
 
 > Database lama: jalankan `backend/migrations/001-report-submission.sql` lalu `backend/migrations/002-auth.sql` **sekali**. Untuk instalasi baru, cukup impor `backend/schema.sql`.
@@ -117,7 +118,7 @@ Daftar di **`daftar.html`** (nama, email, kata sandi minimal 8 karakter), lalu m
 Admin tidak bisa mendaftar dari web. Buat lewat terminal:
 
 ```bash
-npm run create-admin -- admin@lofo.id "KataSandiKuat123" "Nama Admin"
+npm run create-admin -- admin@lofo.id "adminlofo123" "Nama Admin"
 ```
 
 Login admin diarahkan ke **`dashboard.html`**. Pengguna biasa yang membuka dashboard dialihkan ke beranda.
@@ -235,6 +236,8 @@ k7_Lofo/
 ---
 
 ## 👥 Tim Pengembang
+
+### Kelompok 7
 
 | Nama | NIM |
 |---|---|
