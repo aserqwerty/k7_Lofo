@@ -25,10 +25,12 @@ CREATE TABLE IF NOT EXISTS reports (
   category VARCHAR(50) NOT NULL,
   location VARCHAR(100) NOT NULL,
   occurred_at DATE NOT NULL,
-  status ENUM('pending', 'verified') NOT NULL DEFAULT 'pending',
+  status ENUM('pending', 'verified', 'rejected') NOT NULL DEFAULT 'pending',
   dropoff ENUM('pos-satpam') DEFAULT NULL,
+  rejection_reason VARCHAR(500) DEFAULT NULL,
   user_id INT UNSIGNED DEFAULT NULL,
   INDEX idx_reports_date (occurred_at, id),
+  INDEX idx_reports_status_date (status, occurred_at, id),
   CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
