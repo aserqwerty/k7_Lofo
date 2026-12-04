@@ -4,22 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard Admin — LoFo</title>
-<link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="assets/css/admin.css">
+<script defer src="assets/js/admin.js"></script>
 </head>
-<body data-page="admin-placeholder">
-<div id="site-header"></div>
-<main class="page prototype-page">
-  <div class="container stack">
-    <div class="page-head"><h1>Dashboard Admin</h1></div>
-    <section class="card card--pad stack-sm">
-      <h2>Dashboard belum aktif</h2>
-      <p class="muted">Verifikasi akan tersedia setelah akun dan akses khusus Admin siap.</p>
-      <div><a class="btn btn--ghost" href="index.html">Kembali ke Beranda</a></div>
-    </section>
+<body>
+<div class="admin-shell">
+  <aside class="sidebar" id="admin-menu">
+    <a href="#dashboard" class="brand"><span aria-hidden="true">LF</span><strong>LoFo</strong></a>
+    <p class="panel-label">Panel Admin</p>
+    <nav aria-label="Menu Admin">
+      <a href="#dashboard" data-section="dashboard"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
+      <a href="#laporan" data-section="laporan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1"/></svg>Kelola Laporan</a>
+      <p class="panel-label later">Belum tersedia</p>
+      <span>Verifikasi Klaim</span><span>Kelola Pengguna</span><span>Kategori</span><span>Activity Log</span>
+    </nav>
+    <div class="sidebar-footer">
+      <a href="index.html">Kembali ke Beranda</a>
+      <button type="button" id="admin-logout">Keluar</button>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <button type="button" id="menu-toggle" aria-controls="admin-menu" aria-expanded="false">Menu</button>
+      <div><h1 id="page-title" tabindex="-1">Dashboard</h1><p id="page-subtitle">Ringkasan aktivitas sistem LoFo</p></div>
+      <span class="avatar" aria-label="Admin">AD</span>
+    </header>
+    <main id="main-content" tabindex="-1">
+      <p id="notice" role="status"></p>
+      <div id="screen"><p role="status">Memuat dashboard…</p></div>
+    </main>
   </div>
-</main>
-<div id="site-footer"></div>
-<div id="site-bottomnav"></div>
-<script src="assets/js/app.js"></script>
+</div>
+<dialog id="decision-dialog" aria-labelledby="decision-title">
+  <form id="decision-form">
+    <h2 id="decision-title"></h2>
+    <p id="decision-text" class="muted"></p>
+    <label id="reason-field" hidden>Alasan penolakan (wajib)
+      <textarea id="reason" maxlength="500" rows="3" aria-describedby="decision-error"></textarea>
+    </label>
+    <p id="decision-error" role="alert" class="error"></p>
+    <div class="actions">
+      <button type="button" id="cancel-decision">Batal</button>
+      <button type="submit" id="submit-decision" class="primary"></button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>
