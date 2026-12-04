@@ -1,0 +1,141 @@
+const { readFile } = require('node:fs/promises');
+const { join } = require('node:path');
+
+const reportColumns = `r.id, r.title, r.type, r.category, r.location, r.status,
+  DATE_FORMAT(r.occurred_at, '%Y-%m-%d') AS occurredAt, u.name AS reporterName`;
+const reportSource = 'FROM reports r LEFT JOIN users u ON u.id = r.user_id';
+const recentFirst = 'ORDER BY r.occurred_at DESC, r.id DESC';
+const statuses = ['pending', 'verified', 'rejected'];
+const pageSize = 25;
+
+async function dashboard(db) {
+  const [[counts], [trend], [categories], [recentReports]] = await Promise.all([
+    db.execute('SELECT status, COUNT(*) AS count FROM reports GROUP BY status'),
+    db.execute(`SELECT DATE_FORMAT(days.day, '%Y-%m-%d') AS date, COUNT(r.id) AS count
+      FROM (SELECT CURRENT_DATE - INTERVAL n DAY AS day FROM (
+        SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3
+        UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6
+      ) offsets) days
+      LEFT JOIN reports r ON r.occurred_at = days.day
+      GROUP BY days.day ORDER BY days.day`),
+    db.execute('SELECT category, COUNT(*) AS count FROM reports GROUP BY category ORDER BY count DESC, category'),
+    db.execute(`SELECT ${reportColumns} ${reportSource} WHERE r.status = 'pending' ${recentFirst} LIMIT 5`),
+  ]);
+  const byStatus = new Map(counts.map(row => [row.status, row.count]));
+  return {
+    stats: {
+      totalReports: counts.reduce((sum, row) => sum + row.count, 0),
+      pendingReports: byStatus.get('pending') ?? 0,
+      verifiedReports: byStatus.get('verified') ?? 0,
+      rejectedReports: byStatus.get('rejected') ?? 0,
+    },
+    trend, categories, recentReports,
+  };
+}
+
+function reportId(value) {
+  return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 4294967295 ? Number(value) : null;
+}
+
+async function listReports(db, params) {
+  const status = params.get('status') ?? 'pending';
+  const type = params.get('type') ?? '';
+  const q = (params.get('q') ?? '').trim();
+  const rawPage = params.get('page') ?? '1';
+  const page = Number(rawPage);
+  if (!statuses.includes(status) || !['', 'hilang', 'temuan'].includes(type) ||
+      q.length > 100 || !/^[1-9]\d{0,5}$/.test(rawPage) || page > 100000) return null;
+  const [rows] = await db.execute(`SELECT ${reportColumns} ${reportSource}
+    WHERE r.status = ? AND (? = '' OR r.type = ?)
+      AND (? = '' OR INSTR(LOWER(r.title), LOWER(?)) > 0 OR r.id = ?)
+    ${recentFirst} LIMIT ? OFFSET ?`,
+  [status, type, type, q, q, reportId(q.replace(/^#/, '')), pageSize + 1, (page - 1) * pageSize]);
+  return { reports: rows.slice(0, pageSize), page, hasNext: rows.length > pageSize };
+}
+
+async function detail(db, id) {
+  const [[report]] = await db.execute(`SELECT ${reportColumns}, r.description, r.dropoff,
+    r.rejection_reason AS rejectionReason ${reportSource} WHERE r.id = ?`, [id]);
+  if (!report) return null;
+  const [photos] = await db.execute('SELECT id FROM report_photos WHERE report_id = ? ORDER BY id', [id]);
+  return { ...report, photos: photos.map(photo => ({ id: photo.id, url: `/api/admin/reports/${id}/photos/${photo.id}` })) };
+}
+
+async function readPhoto(db, uploadsDir, id, photoId) {
+  const [[photo]] = await db.execute('SELECT storage_key FROM report_photos WHERE report_id = ? AND id = ?', [id, photoId]);
+  if (!photo || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/.test(photo.storage_key)) return null;
+  try {
+    return await readFile(join(uploadsDir, photo.storage_key));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function decide(db, id, status, reason) {
+  const [result] = await db.execute(`UPDATE reports SET status = ?, rejection_reason = ?
+    WHERE id = ? AND status = 'pending'`, [status, reason, id]);
+  if (result.affectedRows === 1) return 200;
+  const [[report]] = await db.execute('SELECT id FROM reports WHERE id = ?', [id]);
+  return report ? 409 : 404;
+}
+
+async function handleAdmin(request, response, url, { db, uploadsDir, sessionReader, trustProxy, trustedRequest, readJson, sendJson }) {
+  response.setHeader('Cache-Control', 'no-store');
+  const fail = (status, error) => sendJson(response, status, { error });
+  const notFound = () => fail(404, 'Data tidak ditemukan.');
+  try {
+    const user = await sessionReader(request);
+    if (!user) return fail(401, 'Masuk dulu untuk membuka halaman Admin.');
+    if (user.role !== 'admin') return fail(403, 'Akses khusus Admin.');
+    const match = /^\/api\/admin\/reports\/([^/]+)(?:(\/decision)|\/photos\/([^/]+))?$/.exec(url.pathname);
+    const isDashboard = url.pathname === '/api/admin/dashboard';
+    const isList = url.pathname === '/api/admin/reports';
+    if (!match && !isDashboard && !isList) return notFound();
+
+    const allowed = match?.[2] ? 'POST' : 'GET';
+    if (request.method !== allowed) {
+      response.setHeader('Allow', allowed);
+      return fail(405, 'Metode tidak didukung.');
+    }
+    if (isDashboard) return sendJson(response, 200, await dashboard(db));
+    if (isList) {
+      const result = await listReports(db, url.searchParams);
+      return result ? sendJson(response, 200, result) : fail(400, 'Filter antrean tidak valid.');
+    }
+
+    const id = reportId(match[1]);
+    if (!id) return notFound();
+    if (match[2]) {
+      if (!trustedRequest(request, trustProxy)) return fail(403, 'Ambil keputusan dari halaman LoFo.');
+      let data;
+      try { data = await readJson(request); } catch (error) {
+        if (error.status) return fail(error.status, error.message);
+        throw error;
+      }
+      if (!['approve', 'reject'].includes(data.decision)) return fail(422, 'Keputusan tidak valid.');
+      const rejected = data.decision === 'reject';
+      const reason = rejected && typeof data.reason === 'string' ? data.reason.trim() : null;
+      if (rejected && (!reason || reason.length > 500)) return fail(422, 'Isi alasan penolakan (1–500 karakter).');
+      const status = rejected ? 'rejected' : 'verified';
+      const result = await decide(db, id, status, reason);
+      if (result === 404) return notFound();
+      if (result === 409) return fail(409, 'Laporan ini sudah diputuskan. Muat ulang untuk melihat status terbaru.');
+      return sendJson(response, 200, { report: { id, status, rejectionReason: reason } });
+    }
+    if (match[3]) {
+      const photoId = reportId(match[3]);
+      const photo = photoId ? await readPhoto(db, uploadsDir, id, photoId) : null;
+      if (!photo) return notFound();
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cross-Origin-Resource-Policy': 'same-origin' });
+      return response.end(photo);
+    }
+    const report = await detail(db, id);
+    return report ? sendJson(response, 200, { report }) : notFound();
+  } catch (error) {
+    console.error('LoFo admin:', error.code ?? error.message);
+    return fail(500, 'Terjadi kesalahan pada server.');
+  }
+}
+
+module.exports = { handleAdmin };

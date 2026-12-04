@@ -2,6 +2,7 @@ const { readFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { extname, join } = require('node:path');
 const mysql = require('mysql2/promise');
+const { handleAdmin } = require('./admin.cjs');
 const { searchReports } = require('./reports.cjs');
 const { categories, readSubmission, saveSubmission, SubmissionError } = require('./submission.cjs');
 const {
@@ -15,7 +16,7 @@ const pages = new Set([
   'lapor-hilang.html', 'lapor-temuan.html', 'klaim.html', 'notifikasi.html', 'dashboard.html',
   'lapor.html', 'laporan-saya.html', 'tentang.html',
 ]);
-const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js']);
+const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js', 'assets/css/admin.css', 'assets/js/admin.js']);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -106,6 +107,10 @@ function createLoFoServer({
       url = new URL(request.url, 'http://localhost');
     } catch {
       return sendJson(response, 400, { error: 'Alamat permintaan tidak valid.' });
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      return handleAdmin(request, response, url, { db, uploadsDir, sessionReader, trustProxy, trustedRequest, readJson, sendJson });
     }
 
     const isAuthRoute = ['/api/register', '/api/login', '/api/logout'].includes(url.pathname);
