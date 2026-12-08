@@ -101,7 +101,7 @@ npm start
 npm run create-admin -- admin@lofo.id "adminlofo123" "Nama Admin"
 ```
 
-> Database lama: jalankan `backend/migrations/001-report-submission.sql` lalu `backend/migrations/002-auth.sql` **sekali**. Untuk instalasi baru, cukup impor `backend/schema.sql`.
+> Database lama: ikuti urutan migrasi dan hak akses terbaru di `.env.example`. Jalankan hanya migrasi yang belum diterapkan. Untuk instalasi baru, cukup impor `backend/schema.sql`.
 
 ---
 
@@ -122,6 +122,8 @@ npm run create-admin -- admin@lofo.id "adminlofo123" "Nama Admin"
 ```
 
 Login admin diarahkan ke **`dashboard.html`**. Pengguna biasa yang membuka dashboard dialihkan ke beranda.
+
+Menu **Kategori** menampilkan jumlah laporan per status dan membuka antrean sesuai kategori. **Activity Log** menampilkan keputusan verifikasi admin sejak fitur diaktifkan.
 
 ### Halaman yang perlu login
 

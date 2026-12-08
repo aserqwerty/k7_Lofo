@@ -7,7 +7,7 @@ const playwright = process.env.LOFO_PLAYWRIGHT_MODULE;
 const browserOptions = { skip: !playwright, timeout: 20000 };
 const report = { id: 1, title: 'Kunci motor', type: 'hilang', category: 'kunci', occurredAt: '2026-12-02', location: 'Parkiran', status: 'pending', description: 'Gantungan hitam', photos: [] };
 
-async function openQueue(t, rows) {
+async function openQueue(t, rows, configure) {
   const { chromium } = require(playwright);
   const server = createLoFoServer({ sessionReader: async () => ({ role: 'admin' }) });
   server.listen(0, '127.0.0.1');
@@ -22,6 +22,7 @@ async function openQueue(t, rows) {
     const id = Number(new URL(route.request().url()).pathname.split('/').pop());
     return route.fulfill({ json: { report: rows.find(row => row.id === id) } });
   });
+  await configure?.(page);
   await page.goto(`http://127.0.0.1:${server.address().port}/dashboard.html#laporan`);
   return page;
 }
@@ -34,6 +35,31 @@ test('tanggal lama yang tidak valid tidak menyembunyikan laporan di antrean dan 
   await page.getByRole('link', { name: 'Tinjau laporan #2' }).click();
   await page.getByRole('heading', { name: 'Dompet lama' }).waitFor();
   await page.locator('.fields div').filter({ hasText: 'Tanggal kejadian' }).locator('dd').filter({ hasText: /^—$/ }).waitFor();
+});
+
+test('menu kategori dan activity log membuka filter dan detail yang tepat', browserOptions, async (t) => {
+  const page = await openQueue(t, [report], async (page) => {
+    await page.route('**/api/admin/categories', route => route.fulfill({ json: {
+      categories: [{ category: 'kunci', total: 1, pending: 1, verified: 0, rejected: 0 }],
+    } }));
+    await page.route(/\/api\/admin\/activity-log\?/, route => route.fulfill({ json: {
+      entries: new URL(route.request().url()).searchParams.get('action') === 'reject' ? [] : [
+        { id: 1, action: 'approve', adminName: 'Admin Tes', reportId: 1, reportTitle: '<Kunci>', createdAt: '2026-12-08T01:00:00Z' },
+      ], page: 1, hasNext: false,
+    } }));
+  });
+  await page.getByRole('link', { name: 'Kategori', exact: true }).click();
+  const filtered = page.waitForRequest(req => new URL(req.url()).searchParams.get('category') === 'kunci');
+  await page.getByRole('link', { name: 'Kunci: 1 laporan menunggu' }).click();
+  await filtered;
+  await page.getByRole('link', { name: 'Hapus filter kategori' }).waitFor();
+  await page.getByRole('link', { name: 'Activity Log', exact: true }).click();
+  await page.getByRole('link', { name: 'Ditolak', exact: true }).click();
+  await page.getByText('Belum ada aktivitas verifikasi untuk filter ini.').waitFor();
+  await page.getByRole('link', { name: 'Disetujui', exact: true }).click();
+  await page.getByRole('link', { name: '#1 <Kunci>' }).click();
+  await page.getByRole('link', { name: 'Kembali ke Activity Log' }).click();
+  assert.equal(new URL(page.url()).hash, '#activity-log?action=approve');
 });
 
 for (const status of [200, 500]) {
