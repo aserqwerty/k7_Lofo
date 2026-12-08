@@ -117,6 +117,24 @@ test('sesi menyimpan hash token dan bisa dibaca kembali', async () => {
   assert.deepEqual(await readSession(db, request), user);
 });
 
+test('login menolak akun yang dinonaktifkan', async () => {
+  const stored = await hashPassword('rahasia123');
+  const db = {
+    async execute() {
+      return [[{ id: 7, name: 'Fadila', email: 'fadila@example.com', role: 'user', status: 'suspended', password_hash: stored }]];
+    },
+  };
+  await assert.rejects(authenticateUser(db, { email: 'fadila@example.com', password: 'rahasia123' }),
+    (error) => error instanceof AuthError && error.status === 403 && /dinonaktifkan/.test(error.message));
+});
+
+test('sesi hanya membaca akun aktif', async () => {
+  let statement;
+  const db = { async execute(sql) { statement = sql; return [[]]; } };
+  await readSession(db, { headers: { cookie: `${SESSION_COOKIE}=token` } });
+  assert.match(statement, /u\.status = 'active'/);
+});
+
 test('sesi tanpa cookie atau yang tidak ditemukan dianggap belum login', async () => {
   const db = { async execute() { return [[]]; } };
   assert.equal(await readSession(db, { headers: {} }), null);

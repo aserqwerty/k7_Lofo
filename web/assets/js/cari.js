@@ -51,7 +51,9 @@
   function renderReport(report) {
     const category = categories.get(report.category) ?? 'Lainnya';
     const isFound = report.type === 'temuan';
-    const card = element('article', 'item');
+    const card = element('a', 'item');
+    card.href = `detail.html?id=${encodeURIComponent(report.id)}`;
+    card.setAttribute('aria-label', `Lihat detail ${report.title}`);
     const thumb = element('span', 'item__thumb');
     thumb.append(icon('image'));
 

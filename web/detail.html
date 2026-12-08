@@ -4,22 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Detail Barang — LoFo</title>
+<meta name="description" content="Lihat detail barang temuan yang sudah diverifikasi di LoFo dan ajukan klaim kepemilikan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body data-page="detail">
 <div id="site-header"></div>
-<main class="page prototype-page">
+<main class="page detail-page">
   <div class="container stack">
-    <div class="page-head"><h1>Detail Barang</h1></div>
-    <section class="card card--pad stack-sm">
-      <h2>Halaman detail belum tersedia</h2>
-      <p class="muted">Daftar laporan bisa dilihat di Cari Barang.</p>
-      <div><a class="btn btn--primary" href="cari.html">Cari Barang</a></div>
-    </section>
+    <a class="back-link" href="cari.html"><span data-icon="arrow-left"></span>Cari Barang</a>
+    <div id="detail-content" aria-live="polite">
+      <section class="card card--pad stack-sm"><p class="muted">Memuat detail barang…</p></section>
+    </div>
   </div>
 </main>
 <div id="site-footer"></div>
 <div id="site-bottomnav"></div>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/detail.js"></script>
 </body>
 </html>

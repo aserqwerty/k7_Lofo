@@ -3,7 +3,11 @@
 const $ = (id) => document.getElementById(id);
 const screen = $('screen');
 const dialog = $('decision-dialog');
-const labels = { pending: 'Menunggu', verified: 'Disetujui', rejected: 'Ditolak', hilang: 'Hilang', temuan: 'Temuan' };
+const labels = {
+  pending: 'Menunggu', verified: 'Disetujui', rejected: 'Ditolak', claimed: 'Diklaim',
+  approved: 'Disetujui', active: 'Aktif', suspended: 'Nonaktif',
+  hilang: 'Hilang', temuan: 'Temuan', user: 'Pengguna', admin: 'Admin',
+};
 const categoryLabels = { elektronik: 'Elektronik', dompet: 'Dompet & Tas', kunci: 'Kunci', dokumen: 'Dokumen', pakaian: 'Pakaian', lainnya: 'Lainnya' };
 const chartColors = ['#ff9238', '#007f64', '#514aba', '#226c9a', '#a63452', '#6d5544'];
 const statIcons = [
@@ -21,6 +25,13 @@ let activeDecision;
 let submitting = false;
 let activeDetail;
 let activeQueue;
+let activeClaimQueue;
+let activeUserQueue;
+let viewer = null;
+const viewerReady = fetch('/api/me', { headers: { Accept: 'application/json' } })
+  .then(response => response.ok ? response.json() : null)
+  .then(data => data?.user ?? null)
+  .catch(() => null);
 
 const escape = (value) => String(value ?? '—').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function date(value) {
@@ -29,7 +40,7 @@ function date(value) {
   return dateFormat.format(parsed);
 }
 const category = (value) => Object.hasOwn(categoryLabels, value) ? categoryLabels[value] : value;
-const pill = (value) => `<span class="pill ${escape(value)}">${escape(labels[value])}</span>`;
+const pill = (value) => `<span class="pill ${escape(value)}">${escape(labels[value] ?? value)}</span>`;
 
 async function api(path, options, isCurrent = () => !options?.signal?.aborted) {
   const response = await fetch(path, options);
@@ -57,13 +68,50 @@ function queueHash({ status = 'pending', q = '', type = '', page = 1 } = {}) {
   return `#laporan${params.size ? `?${params}` : ''}`;
 }
 
+function claimHash({ status = 'pending', q = '', page = 1 } = {}) {
+  const params = new URLSearchParams();
+  if (status !== 'pending') params.set('status', status);
+  if (q) params.set('q', q);
+  if (page > 1) params.set('page', page);
+  return `#klaim${params.size ? `?${params}` : ''}`;
+}
+
+function userHash({ q = '', role = '', status = '', page = 1 } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (role) params.set('role', role);
+  if (status) params.set('status', status);
+  if (page > 1) params.set('page', page);
+  return `#pengguna${params.size ? `?${params}` : ''}`;
+}
+
 function queueOptions(params) {
   const status = params.get('status');
   const type = params.get('type');
   return {
-    status: ['pending', 'verified', 'rejected'].includes(status) ? status : 'pending',
+    status: ['pending', 'verified', 'rejected', 'claimed'].includes(status) ? status : 'pending',
     type: ['hilang', 'temuan'].includes(type) ? type : '',
     q: (params.get('q') || '').slice(0, 100),
+    page: Math.min(100000, Math.max(1, Number.parseInt(params.get('page'), 10) || 1)),
+  };
+}
+
+function claimOptions(params) {
+  const status = params.get('status');
+  return {
+    status: ['pending', 'approved', 'rejected'].includes(status) ? status : 'pending',
+    q: (params.get('q') || '').slice(0, 100),
+    page: Math.min(100000, Math.max(1, Number.parseInt(params.get('page'), 10) || 1)),
+  };
+}
+
+function userOptions(params) {
+  const role = params.get('role');
+  const status = params.get('status');
+  return {
+    q: (params.get('q') || '').slice(0, 100),
+    role: ['user', 'admin'].includes(role) ? role : '',
+    status: ['active', 'suspended'].includes(status) ? status : '',
     page: Math.min(100000, Math.max(1, Number.parseInt(params.get('page'), 10) || 1)),
   };
 }
@@ -81,8 +129,12 @@ function reportTable(reports, recent = false, back = '#laporan') {
 }
 
 function showDashboard({ stats, trend, categories, recentReports }) {
-  const statsCards = [['Total laporan', stats.totalReports], ['Klaim masuk', null],
-    ['Menunggu verifikasi', stats.pendingReports], ['Pengguna aktif', null]];
+  const statsCards = [
+    ['Total laporan', stats.totalReports],
+    ['Klaim masuk', stats.pendingClaims],
+    ['Menunggu verifikasi', stats.pendingReports],
+    ['Pengguna aktif', stats.activeUsers],
+  ];
   const highest = Math.max(1, ...trend.map(row => row.count));
   const total = categories.reduce((n, row) => n + row.count, 0);
   let offset = 0;
@@ -92,9 +144,9 @@ function showDashboard({ stats, trend, categories, recentReports }) {
     return `${chartColors[i % chartColors.length]} ${start}% ${offset}%`;
   });
   screen.innerHTML = `
-    <section class="stats" aria-label="Statistik LoFo">${statsCards.map(([label, value], i) => `<div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${statIcons[i]}"/></svg><strong>${value === null ? '—' : Number(value)}</strong><span>${label}</span>${value === null ? '<small class="muted">Belum tersedia</small>' : ''}</div>`).join('')}</section>
+    <section class="stats" aria-label="Statistik LoFo">${statsCards.map(([label, value], i) => `<div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${statIcons[i]}"/></svg><strong>${Number(value ?? 0)}</strong><span>${label}</span></div>`).join('')}</section>
     <div class="charts">
-      <section class="panel"><h2>Tren laporan · 7 hari terakhir</h2><p class="muted">Berdasarkan tanggal kejadian</p>
+      <section class="panel"><h2>Tren laporan 7 hari terakhir</h2><p class="muted">Berdasarkan tanggal kejadian</p>
         <div class="bars">${trend.map(({ date: day, count }) => `<figure><div class="bar-track" aria-hidden="true"><div class="bar" style="height:${100 * count / highest}%"></div></div><figcaption title="${escape(date(day))}">${weekdayFormat.format(new Date(`${day}T00:00:00Z`))}<small>${Number(count)}</small></figcaption></figure>`).join('')}</div>
       </section>
       <section class="panel"><h2>Laporan per kategori</h2><div class="breakdown">
@@ -110,7 +162,7 @@ function showQueue({ reports, page, hasNext }, options) {
   activeQueue = options;
   const empty = options.q || options.type ? 'Tidak ada laporan yang cocok dengan filter.' : `Belum ada laporan berstatus ${labels[options.status].toLowerCase()}.`;
   screen.innerHTML = `<section class="panel">
-    <nav class="tabs" aria-label="Status laporan">${['pending', 'verified', 'rejected'].map(status => `<a class="button" ${status === options.status ? 'aria-current="page"' : ''} href="${escape(queueHash({ ...options, status, page: 1 }))}">${labels[status]}</a>`).join('')}</nav>
+    <nav class="tabs" aria-label="Status laporan">${['pending', 'verified', 'rejected', 'claimed'].map(status => `<a class="button" ${status === options.status ? 'aria-current="page"' : ''} href="${escape(queueHash({ ...options, status, page: 1 }))}">${labels[status]}</a>`).join('')}</nav>
     <form class="filters" id="report-filters">
       <label>Cari barang atau ID<input name="q" type="search" maxlength="100" value="${escape(options.q)}" placeholder="Contoh: dompet atau #2040"></label>
       <label>Jenis laporan<select name="type"><option value="">Semua jenis</option>${['hilang', 'temuan'].map(type => `<option value="${type}" ${type === options.type ? 'selected' : ''}>${labels[type]}</option>`).join('')}</select></label>
@@ -134,7 +186,7 @@ function showDetail(report, back) {
         <h2>Deskripsi</h2><p class="description">${escape(report.description)}</p></section>
       ${report.type === 'temuan' ? `<section class="panel info"><h2>Penitipan fisik</h2><p>${report.dropoff === 'pos-satpam' ? 'Dititipkan di pos Satpam.' : 'Tidak dititipkan di pos Satpam.'}</p><p class="muted">Satpam menerima titipan. Admin memverifikasi laporan.</p></section>` : ''}
       ${report.rejectionReason ? `<section class="panel info"><h2>Alasan penolakan</h2><p class="description">${escape(report.rejectionReason)}</p></section>` : ''}
-    </div><section class="panel photos"><h2>Foto barang · Privat</h2>
+    </div><section class="panel photos"><h2>Foto barang — Privat</h2>
       ${report.photos.length ? report.photos.map(({ id }, i) => `<figure><img loading="lazy" src="${apiBase}/reports/${Number(report.id)}/photos/${Number(id)}" alt="Foto barang ${i + 1}"><figcaption class="muted">Foto ${i + 1} dari ${report.photos.length}</figcaption></figure>`).join('') : '<p class="muted">Tidak ada foto terlampir.</p>'}
     </section></div>
     ${report.status === 'pending' ? '<div class="panel actions"><button data-decision="reject" type="button">Tolak</button><button data-decision="approve" type="button" class="primary">Setujui</button></div>' : ''}`;
@@ -146,6 +198,95 @@ function showDetail(report, back) {
   }));
 }
 
+function claimTable(claims) {
+  const headers = ['ID', 'Barang', 'Pengklaim', 'Tanggal', 'Status', 'Aksi'];
+  return `<table class="reports-table" aria-label="Antrean klaim">
+    <thead><tr>${headers.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+    <tbody>${claims.map(claim => `<tr>${[
+      `#${escape(claim.id)}`,
+      `<strong>${escape(claim.reportTitle)}</strong><div class="muted">${pill(claim.reportType)}</div>`,
+      `${escape(claim.claimantName)}<div class="muted">${escape(claim.claimantEmail)}</div>`,
+      escape(date(claim.createdAt)), pill(claim.status),
+      `<a class="report-link" href="#klaim/${Number(claim.id)}?${escape(new URLSearchParams({ back: claimHash(activeClaimQueue) }))}" aria-label="${claim.status === 'pending' ? 'Tinjau' : 'Lihat'} klaim #${escape(claim.id)}">${claim.status === 'pending' ? 'Tinjau' : 'Lihat'}</a>`,
+    ].map((value, i) => `<td data-label="${headers[i]}">${value}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+function showClaims({ claims, page, hasNext }, options) {
+  activeClaimQueue = options;
+  const empty = options.q ? 'Tidak ada klaim yang cocok dengan pencarian.' : `Belum ada klaim berstatus ${labels[options.status].toLowerCase()}.`;
+  screen.innerHTML = `<section class="panel">
+    <nav class="tabs" aria-label="Status klaim">${['pending', 'approved', 'rejected'].map(status => `<a class="button" ${status === options.status ? 'aria-current="page"' : ''} href="${escape(claimHash({ ...options, status, page: 1 }))}">${labels[status]}</a>`).join('')}</nav>
+    <form class="filters" id="claim-filters">
+      <label>Cari barang, pengklaim, atau ID<input name="q" type="search" maxlength="100" value="${escape(options.q)}" placeholder="Contoh: dompet atau #12"></label>
+      <button type="submit">Cari</button>
+    </form>
+    ${claims.length ? claimTable(claims) : `<p class="empty">${empty}</p>`}
+    <div class="pagination"><span class="muted">Halaman ${page}</span><div class="actions">
+      ${page > 1 ? `<a class="button" href="${escape(claimHash({ ...options, page: page - 1 }))}">Sebelumnya</a>` : ''}
+      ${hasNext && page < 100000 ? `<a class="button" href="${escape(claimHash({ ...options, page: page + 1 }))}">Berikutnya</a>` : ''}
+    </div></div></section>`;
+}
+
+function showClaimDetail(claim, back) {
+  activeDetail = claim;
+  const fields = [
+    ['Jenis', labels[claim.reportType] ?? claim.reportType],
+    ['Kategori', category(claim.category)],
+    ['Lokasi', claim.location],
+    ['Tanggal kejadian', date(claim.occurredAt)],
+    ['Diajukan', date(claim.createdAt)],
+    ['Pengklaim', `${claim.claimantName} <${claim.claimantEmail}>`],
+  ];
+  screen.innerHTML = `<a class="back" href="${escape(back)}">Kembali ke antrean klaim</a>
+    <section class="panel"><div class="badges"><strong>Klaim #${escape(claim.id)}</strong>${pill(claim.status)}</div>
+      <h2 class="detail-heading">${escape(claim.reportTitle)}</h2></section>
+    <div class="detail-grid"><div class="info">
+      <section class="panel info"><h2>Informasi barang</h2><dl class="fields">${fields.map(([key, value]) => `<div><dt>${key}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
+        <h2>Deskripsi laporan</h2><p class="description">${escape(claim.reportDescription)}</p></section>
+      <section class="panel info"><h2>Bukti kepemilikan</h2><p class="proof-text">${escape(claim.proof)}</p></section>
+      ${claim.rejectionReason ? `<section class="panel info"><h2>Alasan penolakan</h2><p class="description">${escape(claim.rejectionReason)}</p></section>` : ''}
+      ${claim.reviewedAt ? `<p class="muted">Diputuskan ${escape(date(claim.reviewedAt))}${claim.reviewerName ? ` oleh ${escape(claim.reviewerName)}` : ''}.</p>` : ''}
+    </div><section class="panel photos"><h2>Foto bukti — Privat</h2>
+      ${claim.photoUrl ? `<figure><img loading="lazy" src="${escape(claim.photoUrl)}" alt="Foto bukti klaim ${escape(claim.id)}"><figcaption class="muted">Bukti dari pengklaim.</figcaption></figure>` : '<p class="muted">Tidak ada foto bukti terlampir.</p>'}
+    </section></div>
+    ${claim.status === 'pending' ? '<div class="panel actions"><button data-claim-decision="reject" type="button">Tolak</button><button data-claim-decision="approve" type="button" class="primary">Setujui</button></div>' : ''}`;
+  screen.querySelectorAll('.photos img').forEach(img => img.addEventListener('error', () => {
+    const message = document.createElement('p');
+    message.className = 'error';
+    message.textContent = 'Foto bukti tidak dapat dimuat.';
+    img.replaceWith(message);
+  }));
+}
+
+function showUsers({ users, page, hasNext }, options) {
+  activeUserQueue = options;
+  const empty = options.q || options.role || options.status ? 'Tidak ada pengguna yang cocok dengan filter.' : 'Belum ada pengguna.';
+  screen.innerHTML = `<section class="panel">
+    <form class="filters" id="user-filters">
+      <label>Cari nama, email, atau ID<input name="q" type="search" maxlength="100" value="${escape(options.q)}" placeholder="Contoh: Siti atau #12"></label>
+      <label>Role<select name="role"><option value="">Semua role</option><option value="user" ${options.role === 'user' ? 'selected' : ''}>Pengguna</option><option value="admin" ${options.role === 'admin' ? 'selected' : ''}>Admin</option></select></label>
+      <label>Status<select name="status"><option value="">Semua status</option><option value="active" ${options.status === 'active' ? 'selected' : ''}>Aktif</option><option value="suspended" ${options.status === 'suspended' ? 'selected' : ''}>Nonaktif</option></select></label>
+      <button type="submit">Cari</button>
+    </form>
+    ${users.length ? `<table class="reports-table" aria-label="Daftar pengguna">
+      <thead><tr>${['Nama', 'Email', 'Role', 'Status', 'Laporan', 'Terdaftar', 'Aksi'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${users.map(user => {
+        const self = viewer && Number(viewer.id) === Number(user.id);
+        return `<tr>${[
+          `<strong>${escape(user.name)}</strong><div class="muted">#${escape(user.id)}</div>`,
+          escape(user.email), pill(user.role), pill(user.status), Number(user.reportCount),
+          escape(date(user.createdAt)),
+          self
+            ? '<span class="muted">Akun kamu</span>'
+            : `<button type="button" class="${user.status === 'active' ? 'danger' : 'primary'} button--small" data-user-status="${user.status === 'active' ? 'suspended' : 'active'}" data-user-id="${Number(user.id)}" data-user-name="${escape(user.name)}" aria-label="${user.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'} ${escape(user.name)}">${user.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}</button>`,
+        ].map((value, i) => `<td data-label="${['Nama', 'Email', 'Role', 'Status', 'Laporan', 'Terdaftar', 'Aksi'][i]}">${value}</td>`).join('')}</tr>`;
+      }).join('')}</tbody></table>` : `<p class="empty">${empty}</p>`}
+    <div class="pagination"><span class="muted">Halaman ${page}</span><div class="actions">
+      ${page > 1 ? `<a class="button" href="${escape(userHash({ ...options, page: page - 1 }))}">Sebelumnya</a>` : ''}
+      ${hasNext && page < 100000 ? `<a class="button" href="${escape(userHash({ ...options, page: page + 1 }))}">Berikutnya</a>` : ''}
+    </div></div></section>`;
+}
+
 async function render({ focus = false, keepNotice = false } = {}) {
   const version = ++requestVersion;
   currentRequest?.abort();
@@ -154,28 +295,54 @@ async function render({ focus = false, keepNotice = false } = {}) {
   if (!keepNotice) notice();
   activeDetail = null;
   activeQueue = null;
+  activeClaimQueue = null;
+  activeUserQueue = null;
   const [view, ...query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query.join('?'));
-  const detailId = /^laporan\/([1-9]\d{0,9})$/.exec(view)?.[1];
-  const section = detailId || view === 'laporan' ? 'laporan' : 'dashboard';
-  $('page-title').textContent = detailId ? 'Detail Laporan' : section === 'laporan' ? 'Kelola Laporan' : 'Dashboard';
-  $('page-subtitle').textContent = section === 'laporan' ? 'Verifikasi laporan barang hilang dan temuan' : 'Ringkasan aktivitas sistem LoFo';
+  const reportDetailId = /^laporan\/([1-9]\d{0,9})$/.exec(view)?.[1];
+  const claimDetailId = /^klaim\/([1-9]\d{0,9})$/.exec(view)?.[1];
+  const section = reportDetailId || view === 'laporan' ? 'laporan'
+    : claimDetailId || view === 'klaim' ? 'klaim'
+      : view === 'pengguna' ? 'pengguna' : 'dashboard';
+  const titles = {
+    laporan: ['Kelola Laporan', 'Verifikasi laporan barang hilang dan temuan'],
+    klaim: ['Verifikasi Klaim', 'Tinjau bukti kepemilikan dan putuskan klaim'],
+    pengguna: ['Kelola Pengguna', 'Kelola akses dan status akun pengguna'],
+    dashboard: ['Dashboard', 'Ringkasan aktivitas sistem LoFo'],
+  };
+  $('page-title').textContent = reportDetailId ? 'Detail Laporan' : claimDetailId ? 'Detail Klaim' : titles[section][0];
+  $('page-subtitle').textContent = titles[section][1];
   document.querySelectorAll('[data-section]').forEach(link => {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   screen.innerHTML = '<p class="panel" role="status">Memuat…</p>';
   if (focus) $('page-title').focus();
+  if (!viewer) viewer = await viewerReady;
+  if (version !== requestVersion) return;
   try {
-    if (detailId) {
-      const { report } = await api(`${apiBase}/reports/${detailId}`, { signal });
+    if (reportDetailId) {
+      const { report } = await api(`${apiBase}/reports/${reportDetailId}`, { signal });
       const candidate = params.get('back') || '';
       const back = /^#laporan(?:\?|$)/.test(candidate) ? candidate : '#laporan';
       if (version === requestVersion) showDetail(report, back);
+    } else if (claimDetailId) {
+      const { claim } = await api(`${apiBase}/claims/${claimDetailId}`, { signal });
+      const candidate = params.get('back') || '';
+      const back = /^#klaim(?:\?|$)/.test(candidate) ? candidate : '#klaim';
+      if (version === requestVersion) showClaimDetail(claim, back);
     } else if (section === 'laporan') {
       const options = queueOptions(params);
       const data = await api(`${apiBase}/reports?${new URLSearchParams(options)}`, { signal });
       if (version === requestVersion) showQueue(data, options);
+    } else if (section === 'klaim') {
+      const options = claimOptions(params);
+      const data = await api(`${apiBase}/claims?${new URLSearchParams(options)}`, { signal });
+      if (version === requestVersion) showClaims(data, options);
+    } else if (section === 'pengguna') {
+      const options = userOptions(params);
+      const data = await api(`${apiBase}/users?${new URLSearchParams(options)}`, { signal });
+      if (version === requestVersion) showUsers(data, options);
     } else {
       const data = await api(`${apiBase}/dashboard`, { signal });
       if (version === requestVersion) showDashboard(data);
@@ -183,34 +350,63 @@ async function render({ focus = false, keepNotice = false } = {}) {
   } catch (error) {
     if (version !== requestVersion || signal.aborted) return;
     screen.innerHTML = '<section class="panel info"><h2>Data tidak bisa dimuat</h2><p role="alert" class="error"></p><div><button type="button" id="retry-data">Coba lagi</button></div></section>';
-    screen.querySelector('[role="alert"]').textContent = error.status === 404 ? 'Laporan tidak ditemukan.' : 'Periksa koneksi server dan coba lagi.';
+    screen.querySelector('[role="alert"]').textContent = error.status === 404 ? 'Data tidak ditemukan.' : 'Periksa koneksi server dan coba lagi.';
   }
 }
 
 screen.addEventListener('submit', event => {
-  if (event.target.id !== 'report-filters' || !activeQueue) return;
-  event.preventDefault();
-  const form = new FormData(event.target);
-  const hash = queueHash({ ...activeQueue, q: form.get('q').trim(), type: form.get('type'), page: 1 });
-  if (location.hash === hash) render();
-  else location.hash = hash;
+  const form = event.target;
+  if (form.id === 'report-filters' && activeQueue) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const hash = queueHash({ ...activeQueue, q: data.get('q').trim(), type: data.get('type'), page: 1 });
+    if (location.hash === hash) render(); else location.hash = hash;
+  } else if (form.id === 'claim-filters' && activeClaimQueue) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const hash = claimHash({ ...activeClaimQueue, q: data.get('q').trim(), page: 1 });
+    if (location.hash === hash) render(); else location.hash = hash;
+  } else if (form.id === 'user-filters' && activeUserQueue) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const hash = userHash({ ...activeUserQueue, q: data.get('q').trim(), role: data.get('role'), status: data.get('status'), page: 1 });
+    if (location.hash === hash) render(); else location.hash = hash;
+  }
 });
 
-screen.addEventListener('click', event => {
-  if (event.target.id === 'retry-data') return render();
-  const value = event.target.closest('button[data-decision]')?.dataset.decision;
-  if (!value || !activeDetail || dialog.open || submitting) return;
-  activeDecision = { value, report: activeDetail };
-  const reject = value === 'reject';
-  $('decision-title').textContent = reject ? 'Tolak laporan?' : 'Setujui laporan?';
-  $('decision-text').textContent = reject ? 'Laporan tidak akan tampil di Cari Barang.' : 'Laporan akan tampil di Cari Barang. Foto tetap privat.';
-  $('reason-field').hidden = !reject;
+function openDecision(kind, value, item) {
+  activeDecision = { kind, value, item };
+  const reject = value === 'reject' || value === 'suspended';
+  const config = kind === 'report'
+    ? [reject ? 'Tolak laporan?' : 'Setujui laporan?', reject ? 'Laporan tidak akan tampil di Cari Barang.' : 'Laporan akan tampil di Cari Barang. Foto tetap privat.', reject ? 'Tolak laporan' : 'Setujui laporan']
+    : kind === 'claim'
+      ? [reject ? 'Tolak klaim?' : 'Setujui klaim?', reject ? 'Klaim tidak disetujui. Barang tetap tersedia untuk pengklaim lain.' : 'Barang akan ditandai sudah diklaim dan hilang dari pencarian.', reject ? 'Tolak klaim' : 'Setujui klaim']
+      : [reject ? 'Nonaktifkan akun?' : 'Aktifkan akun?', reject ? `${item.name} tidak bisa masuk sampai diaktifkan lagi.` : `${item.name} bisa masuk kembali.`, reject ? 'Nonaktifkan akun' : 'Aktifkan akun'];
+  $('decision-title').textContent = config[0];
+  $('decision-text').textContent = config[1];
+  $('reason-field').hidden = !(kind === 'report' && reject) && !(kind === 'claim' && reject);
   $('reason').value = '';
   $('reason').removeAttribute('aria-invalid');
   $('decision-error').textContent = '';
-  $('submit-decision').textContent = reject ? 'Tolak laporan' : 'Setujui laporan';
+  $('submit-decision').textContent = config[2];
   $('submit-decision').className = reject ? 'danger' : 'primary';
   dialog.showModal();
+}
+
+screen.addEventListener('click', event => {
+  if (event.target.id === 'retry-data') return render();
+  const reportDecision = event.target.closest('button[data-decision]')?.dataset.decision;
+  if (reportDecision && activeDetail && !dialog.open && !submitting) {
+    return openDecision('report', reportDecision, activeDetail);
+  }
+  const claimDecision = event.target.closest('button[data-claim-decision]')?.dataset.claimDecision;
+  if (claimDecision && activeDetail && !dialog.open && !submitting) {
+    return openDecision('claim', claimDecision, activeDetail);
+  }
+  const button = event.target.closest('button[data-user-status]');
+  if (button && !dialog.open && !submitting) {
+    openDecision('user', button.dataset.userStatus, { id: Number(button.dataset.userId), name: button.dataset.userName });
+  }
 });
 
 $('cancel-decision').addEventListener('click', () => dialog.close());
@@ -219,12 +415,11 @@ $('decision-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (submitting || !activeDecision || !dialog.open) return;
   const decision = activeDecision;
-  const { value, report } = decision;
-  const detailHash = location.hash;
-  const isCurrent = () => activeDecision === decision && dialog.open && location.hash === detailHash;
+  const hash = location.hash;
+  const isCurrent = () => activeDecision === decision && dialog.open && location.hash === hash;
   const reason = $('reason').value.trim();
   const errorMessage = $('decision-error');
-  if (value === 'reject' && !reason) {
+  if ((decision.kind === 'report' || decision.kind === 'claim') && decision.value === 'reject' && !reason) {
     errorMessage.textContent = 'Isi alasan penolakan sebelum melanjutkan.';
     $('reason').setAttribute('aria-invalid', 'true');
     $('reason').focus();
@@ -235,15 +430,36 @@ $('decision-form').addEventListener('submit', async event => {
   submitting = true;
   $('cancel-decision').disabled = $('submit-decision').disabled = true;
   try {
-    const result = await api(`${apiBase}/reports/${report.id}/decision`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision: value, reason }),
+    let path;
+    let body;
+    if (decision.kind === 'report') {
+      path = `${apiBase}/reports/${decision.item.id}/decision`;
+      body = { decision: decision.value, reason };
+    } else if (decision.kind === 'claim') {
+      path = `${apiBase}/claims/${decision.item.id}/decision`;
+      body = { decision: decision.value, reason };
+    } else {
+      path = `${apiBase}/users/${decision.item.id}/status`;
+      body = { status: decision.value };
+    }
+    const result = await api(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }, isCurrent);
     if (!isCurrent()) return;
     dialog.close();
-    const status = result.report.status;
-    const hash = queueHash({ status });
-    history.pushState(null, '', hash);
-    notice(`#${report.id} ${labels[status].toLowerCase()}. ${status === 'verified' ? 'Laporan tampil di Cari Barang.' : 'Laporan tidak tampil di Cari Barang.'}`);
+    if (decision.kind === 'report') {
+      const status = result.report.status;
+      history.pushState(null, '', queueHash({ status }));
+      notice(`#${decision.item.id} ${labels[status].toLowerCase()}. ${status === 'verified' ? 'Laporan tampil di Cari Barang.' : 'Laporan tidak tampil di Cari Barang.'}`);
+    } else if (decision.kind === 'claim') {
+      const status = result.claim.status;
+      history.pushState(null, '', claimHash({ status }));
+      notice(`Klaim #${decision.item.id} ${labels[status].toLowerCase()}.${status === 'approved' ? ' Barang ditandai sudah diklaim.' : ''}`);
+    } else {
+      const status = result.user.status;
+      history.pushState(null, '', userHash({ ...activeUserQueue, status: status === 'suspended' ? 'suspended' : 'active' }));
+      notice(`Akun ${decision.item.name} ${status === 'suspended' ? 'dinonaktifkan' : 'diaktifkan kembali'}.`);
+    }
     render({ focus: true, keepNotice: true });
   } catch (error) {
     if (!isCurrent()) return;

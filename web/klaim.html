@@ -4,22 +4,96 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Klaim Barang — LoFo</title>
+<meta name="description" content="Ajukan klaim kepemilikan barang temuan LoFo dengan bukti ciri barang.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body data-page="klaim">
 <div id="site-header"></div>
-<main class="page prototype-page">
+<main class="page report-page claim-page">
   <div class="container stack">
-    <div class="page-head"><h1>Klaim Barang</h1></div>
-    <section class="card card--pad stack-sm">
-      <h2>Pengajuan klaim belum tersedia</h2>
-      <p class="muted">Bukti kepemilikan akan ditinjau Admin setelah fitur klaim aktif.</p>
-      <div><a class="btn btn--ghost" href="cari.html">Cari Barang</a></div>
-    </section>
+    <a class="back-link" id="claim-back" href="cari.html"><span data-icon="arrow-left"></span>Kembali ke detail barang</a>
+    <div class="page-head">
+      <h1>Klaim Barang</h1>
+      <p>Jelaskan ciri barang yang tidak tampil publik. Admin akan memeriksa bukti sebelum menyetujui klaim.</p>
+    </div>
+
+    <div class="form-layout">
+      <div class="form-main stack">
+        <section class="card card--pad stack-sm" id="claim-target" aria-live="polite">
+          <p class="muted">Memuat barang yang akan diklaim…</p>
+        </section>
+
+        <form class="stack report-form" id="claim-form" action="/api/claims" method="post" enctype="multipart/form-data" hidden>
+          <input type="hidden" name="reportId" id="claim-report-id">
+          <section class="card card--pad stack-sm">
+            <div class="field">
+              <label for="proof">Bukti kepemilikan <span class="req">*</span></label>
+              <textarea class="textarea" id="proof" name="proof" minlength="20" maxlength="2000" required placeholder="Contoh: Dompet ini memiliki goresan di sudut kiri, berisi kartu perpustakaan atas nama saya, dan warna jahitan bagian dalam gelap."></textarea>
+              <span class="field__hint">20–2000 karakter. Sebutkan ciri yang hanya diketahui pemilik asli. <span id="proof-count">0 / 2000</span></span>
+            </div>
+
+            <fieldset class="report-photos stack-sm">
+              <legend>Foto bukti <span class="muted">(opsional)</span></legend>
+              <p class="field__hint">Satu foto JPG, PNG, atau WebP hingga 5 MB. Foto ini hanya dapat dilihat Admin.</p>
+              <ul class="photo-list" id="claim-photo-list" aria-label="Foto bukti terpilih" hidden></ul>
+              <div class="photo-actions">
+                <button class="btn btn--ghost" type="button" id="claim-pick-photo"><span data-icon="upload"></span><span id="claim-photo-label">Pilih foto</span></button>
+              </div>
+              <input type="file" id="claim-photo-input" name="photo" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+              <p class="small muted" id="claim-photo-hint">Belum ada foto dipilih.</p>
+            </fieldset>
+          </section>
+
+          <noscript><p class="small">Aktifkan JavaScript dan buka LoFo melalui server agar bisa mengirim klaim.</p></noscript>
+          <p class="report-error" id="claim-error" role="alert" hidden></p>
+          <div class="action-bar report-actions">
+            <a class="btn btn--ghost" id="claim-cancel" href="cari.html">Batal</a>
+            <button class="btn btn--primary" type="submit"><span id="claim-submit-label">Kirim Klaim</span><span data-icon="chevron-right"></span></button>
+          </div>
+        </form>
+
+        <section class="card card--pad stack-sm report-success" id="claim-success" hidden>
+          <h2 tabindex="-1" id="claim-success-title">Klaim terkirim</h2>
+          <p id="claim-success-detail"></p>
+          <p><strong>Menunggu verifikasi Admin.</strong> Kamu bisa memantau keputusan melalui halaman ini.</p>
+          <div class="row wrap">
+            <a class="btn btn--primary" id="claim-success-detail-link" href="cari.html">Lihat Detail Barang</a>
+            <a class="btn btn--ghost" href="cari.html">Cari Barang Lain</a>
+          </div>
+        </section>
+      </div>
+
+      <aside class="form-sidebar stack-sm" aria-label="Panduan klaim">
+        <div class="card card--pad stack-sm">
+          <div class="strong" style="font-size:14px;display:flex;align-items:center;gap:8px">
+            <span data-icon="shield" style="color:var(--found)"></span>Bukti yang Meyakinkan
+          </div>
+          <ul class="stack-sm" style="margin:0;padding-left:18px;font-size:13px;color:var(--ink-2);line-height:1.55">
+            <li>Sebutkan ciri tersembunyi, bukan hanya warna atau merek.</li>
+            <li>Jelaskan isi barang bila aman untuk disebutkan.</li>
+            <li>Tambahkan foto bukti yang tidak menampilkan data pribadi sensitif.</li>
+          </ul>
+        </div>
+        <div class="card card--pad stack-sm" style="background:var(--surface-2)">
+          <div class="strong" style="font-size:13.5px;display:flex;align-items:center;gap:8px">
+            <span data-icon="lock" style="color:var(--primary-dark)"></span>Bukti Tetap Privat
+          </div>
+          <p class="small muted" style="margin:0;line-height:1.5">Teks dan foto bukti hanya dibaca Admin. Bukti tidak ditampilkan di halaman publik atau daftar pencarian.</p>
+        </div>
+        <div class="card card--pad stack-sm">
+          <div class="tiny muted strong" style="text-transform:uppercase;letter-spacing:.04em">Satu Klaim per Barang</div>
+          <p class="small" style="margin:0;color:var(--ink-2)">Kamu hanya dapat mengajukan satu klaim untuk setiap barang. Klaim yang disetujui akan menandai barang sebagai sudah diklaim.</p>
+        </div>
+      </aside>
+    </div>
   </div>
 </main>
 <div id="site-footer"></div>
 <div id="site-bottomnav"></div>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/klaim.js"></script>
 </body>
 </html>

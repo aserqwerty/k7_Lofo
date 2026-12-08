@@ -83,12 +83,15 @@ async function registerUser(db, { name, email, password }) {
 
 async function authenticateUser(db, { email, password }) {
   const [rows] = await db.execute(
-    'SELECT id, name, email, role, password_hash FROM users WHERE email = ?',
+    'SELECT id, name, email, role, status, password_hash FROM users WHERE email = ?',
     [email],
   );
   const user = rows[0];
   const valid = user ? await verifyPassword(password, user.password_hash) : false;
   if (!valid) throw new AuthError(401, 'Email atau kata sandi salah.');
+  if (user.status === 'suspended') {
+    throw new AuthError(403, 'Akun ini sedang dinonaktifkan. Hubungi Admin LoFo.');
+  }
   return { id: user.id, name: user.name, email: user.email, role: user.role };
 }
 
@@ -129,7 +132,7 @@ async function readSession(db, request) {
   const [rows] = await db.execute(
     `SELECT u.id, u.name, u.email, u.role
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = ? AND s.expires_at > NOW()`,
+     WHERE s.id = ? AND s.expires_at > NOW() AND u.status = 'active'`,
     [sessionId(token)],
   );
   return rows[0] ?? null;

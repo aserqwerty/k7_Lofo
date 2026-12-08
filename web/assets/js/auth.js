@@ -36,7 +36,12 @@
       if (!response.ok) {
         throw new Error(typeof result.error === 'string' ? result.error : 'Terjadi kesalahan. Coba lagi.');
       }
-      window.location.href = result.user?.role === 'admin' ? 'dashboard.html' : 'index.html';
+      const next = new URLSearchParams(window.location.search).get('next');
+      const destination = next && /^\/(?!\/)[^\\]*$/.test(next) &&
+        !['/masuk.html', '/daftar.html'].includes(next.split('?')[0])
+        ? next
+        : result.user?.role === 'admin' ? '/dashboard.html' : '/index.html';
+      window.location.href = destination;
     } catch (problem) {
       show(problem instanceof TypeError ? 'Koneksi terputus. Coba lagi.' : problem.message);
       submit.disabled = false;
