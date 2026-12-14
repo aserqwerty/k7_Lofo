@@ -14,4 +14,14 @@ async function searchReports(db, { q, type, category, location, sort }) {
   return rows;
 }
 
-module.exports = { searchReports };
+async function getPublicReport(db, id) {
+  const [rows] = await db.execute(`
+    SELECT id, title, description, type, category, location,
+      DATE_FORMAT(occurred_at, '%Y-%m-%d') AS occurredAt, status, dropoff
+    FROM reports
+    WHERE id = ? AND status IN ('verified', 'claimed')
+  `, [id]);
+  return rows[0] ?? null;
+}
+
+module.exports = { searchReports, getPublicReport };

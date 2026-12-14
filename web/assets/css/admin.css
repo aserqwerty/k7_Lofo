@@ -100,6 +100,13 @@ textarea { resize: vertical; }
 dialog { width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; color: var(--ink); }
 dialog::backdrop { background: #0d152398; }
 dialog form { display: grid; gap: 12px; }
+.pill.approved, .pill.active { color: var(--green); background: #dbf8ed; }
+.pill.suspended { color: var(--red); background: #fce8ec; }
+.pill.claimed { color: #4338ca; background: #e0e7ff; }
+.pill.admin { color: #4a43ac; background: #ebeafe; }
+.pill.user { color: var(--muted); background: var(--bg); }
+.proof-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.button--small { padding: 6px 10px; font-size: .8rem; }
 .empty { padding: 22px 6px; color: var(--muted); }
 .error { color: var(--red); overflow-wrap: anywhere; }
 #notice { margin-bottom: 12px; padding: 10px; background: #dbf8ed; color: var(--green); border-radius: 8px; }
