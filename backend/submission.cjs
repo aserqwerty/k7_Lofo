@@ -152,4 +152,7 @@ async function saveSubmission(db, uploadsDir, { values, photos }, userId) {
   }
 }
 
-module.exports = { categories, readSubmission, saveSubmission, SubmissionError };
+module.exports = {
+  categories, readSubmission, saveSubmission, SubmissionError,
+  parseForm, text, normalizePhoto,
+};

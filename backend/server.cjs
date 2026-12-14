@@ -3,7 +3,8 @@ const { createServer } = require('node:http');
 const { extname, join } = require('node:path');
 const mysql = require('mysql2/promise');
 const { handleAdmin } = require('./admin.cjs');
-const { searchReports } = require('./reports.cjs');
+const { ClaimError, readClaimSubmission, saveClaim } = require('./claims.cjs');
+const { getPublicReport, searchReports } = require('./reports.cjs');
 const { categories, readSubmission, saveSubmission, SubmissionError } = require('./submission.cjs');
 const {
   AuthError, authenticateUser, clearSessionCookie, createSession, deleteSession,
@@ -16,7 +17,7 @@ const pages = new Set([
   'lapor-hilang.html', 'lapor-temuan.html', 'klaim.html', 'notifikasi.html', 'dashboard.html',
   'lapor.html', 'laporan-saya.html', 'tentang.html',
 ]);
-const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js', 'assets/css/admin.css', 'assets/js/admin.js']);
+const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js', 'assets/js/detail.js', 'assets/js/klaim.js', 'assets/css/admin.css', 'assets/js/admin.js']);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -214,8 +215,41 @@ function createLoFoServer({
         activeSubmissions--;
       }
     }
+    if (url.pathname === '/api/claims' && request.method === 'POST') {
+      response.setHeader('Cache-Control', 'no-store');
+      const reject = (status, error) => {
+        if (!request.readableEnded) response.setHeader('Connection', 'close');
+        return sendJson(response, status, { error });
+      };
+      if (!trustedRequest(request, trustProxy)) {
+        return reject(403, 'Ajukan klaim dari halaman LoFo.');
+      }
+      let user;
+      try {
+        user = await sessionReader(request);
+      } catch (error) {
+        console.error('LoFo session:', error.code ?? error.message);
+        return reject(500, 'Terjadi kesalahan pada server.');
+      }
+      if (!user) return reject(401, 'Masuk dulu untuk mengajukan klaim.');
+      if (activeSubmissions >= 4) {
+        response.setHeader('Retry-After', '5');
+        return reject(503, 'Server sedang sibuk. Tunggu beberapa detik lalu coba lagi.');
+      }
+      activeSubmissions++;
+      try {
+        const claim = await saveClaim(db, uploadsDir, await readClaimSubmission(request), user.id);
+        return sendJson(response, 201, { claim });
+      } catch (error) {
+        if (error instanceof ClaimError) return reject(error.status, error.message);
+        console.error('LoFo claim:', error.code ?? error.message);
+        return reject(500, 'Penyimpanan klaim belum dapat dikonfirmasi.');
+      } finally {
+        activeSubmissions--;
+      }
+    }
     if (request.method !== 'GET') {
-      response.setHeader('Allow', url.pathname === '/api/reports' ? 'GET, POST' : 'GET');
+      response.setHeader('Allow', url.pathname === '/api/reports' || url.pathname === '/api/claims' ? 'GET, POST' : 'GET');
       return sendJson(response, 405, { error: 'Metode tidak didukung.' });
     }
 
@@ -225,6 +259,15 @@ function createLoFoServer({
         const user = await sessionReader(request);
         if (!user) return sendJson(response, 401, { error: 'Belum masuk.' });
         return sendJson(response, 200, { user });
+      }
+
+      const reportMatch = /^\/api\/reports\/([1-9]\d{0,9})$/.exec(url.pathname);
+      if (reportMatch) {
+        response.setHeader('Cache-Control', 'no-store');
+        const report = await getPublicReport(db, Number(reportMatch[1]));
+        return report
+          ? sendJson(response, 200, { report })
+          : sendJson(response, 404, { error: 'Barang tidak ditemukan.' });
       }
 
       if (url.pathname === '/api/reports') {
@@ -255,10 +298,13 @@ function createLoFoServer({
       }
       if (pages.has(file) && (protectedPages.has(file) || authPages.has(file))) {
         const user = await sessionReader(request);
+        const next = url.searchParams.get('next');
+        const safeNext = next && /^\/(?!\/)[^\\]*$/.test(next) &&
+          !['/masuk.html', '/daftar.html'].includes(next.split('?')[0]) ? next : null;
         if (authPages.has(file)) {
-          if (user) return redirect(response, user.role === 'admin' ? '/dashboard.html' : '/index.html');
+          if (user) return redirect(response, safeNext ?? (user.role === 'admin' ? '/dashboard.html' : '/index.html'));
         } else if (!user) {
-          return redirect(response, '/masuk.html');
+          return redirect(response, `/masuk.html?next=${encodeURIComponent(url.pathname + url.search)}`);
         } else if (protectedPages.get(file) === 'admin' && user.role !== 'admin') {
           return redirect(response, '/index.html');
         }

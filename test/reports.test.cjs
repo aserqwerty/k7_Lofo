@@ -88,7 +88,7 @@ test('unggahan dibersihkan jika commit dibatalkan karena deadlock, bukan jika ha
 
 test('server menyajikan halaman dan aset tanpa membuka file internal', async (t) => {
   const url = await withServer(t);
-  for (const path of ['/', '/cari.html', '/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/laporan-saya.html', '/tentang.html', '/assets/css/style.css', '/assets/js/app.js', '/assets/js/auth.js', '/assets/js/cari.js', '/assets/js/beranda.js', '/assets/js/lapor.js']) {
+  for (const path of ['/', '/cari.html', '/detail.html', '/klaim.html', '/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/laporan-saya.html', '/tentang.html', '/assets/css/style.css', '/assets/js/app.js', '/assets/js/auth.js', '/assets/js/cari.js', '/assets/js/beranda.js', '/assets/js/lapor.js', '/assets/js/detail.js', '/assets/js/klaim.js']) {
     assert.equal((await fetch(url + path)).status, 200, path);
   }
   for (const path of ['/backend/schema.sql', '/backend/lofo.db', '/.env']) {
@@ -114,8 +114,10 @@ test('halaman terkunci mengalihkan pengunjung tanpa login ke halaman masuk', asy
   for (const path of ['/lapor.html', '/lapor-hilang.html', '/lapor-temuan.html', '/klaim.html', '/laporan-saya.html', '/notifikasi.html', '/dashboard.html']) {
     const response = await fetch(url + path, { redirect: 'manual' });
     assert.equal(response.status, 302, path);
-    assert.equal(response.headers.get('location'), '/masuk.html', path);
+    assert.equal(response.headers.get('location'), `/masuk.html?next=${encodeURIComponent(path)}`, path);
   }
+  const claim = await fetch(`${url}/klaim.html?id=9`, { redirect: 'manual' });
+  assert.equal(claim.headers.get('location'), `/masuk.html?next=${encodeURIComponent('/klaim.html?id=9')}`);
 });
 
 test('dashboard hanya dapat dibuka admin', async (t) => {
@@ -137,6 +139,13 @@ test('halaman masuk dan daftar dialihkan bila sudah login', async (t) => {
 
   const adminUrl = await withServer(t, { sessionReader: async () => ({ id: 2, name: 'Admin', email: 'admin@lofo.id', role: 'admin' }) });
   assert.equal((await fetch(`${adminUrl}/masuk.html`, { redirect: 'manual' })).headers.get('location'), '/dashboard.html');
+
+  const nextResponse = await fetch(`${userUrl}/masuk.html?next=${encodeURIComponent('/klaim.html?id=9')}`, { redirect: 'manual' });
+  assert.equal(nextResponse.headers.get('location'), '/klaim.html?id=9');
+  for (const next of ['https://example.org', '//example.org', '/\\example.org', '/masuk.html']) {
+    const response = await fetch(`${userUrl}/masuk.html?next=${encodeURIComponent(next)}`, { redirect: 'manual' });
+    assert.equal(response.headers.get('location'), '/index.html', next);
+  }
 });
 
 test('pengiriman laporan tanpa sesi ditolak 401', async (t) => {
