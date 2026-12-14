@@ -14,6 +14,8 @@ const statIcons = [
 ];
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' });
 const weekdayFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'UTC' });
+const activityDateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
+const activityLabels = { approve: 'Disetujui', reject: 'Ditolak' };
 const apiBase = '/api/admin';
 let requestVersion = 0;
 let currentRequest;
@@ -48,11 +50,12 @@ function notice(message = '', error = false) {
   $('notice').classList.toggle('error', error);
 }
 
-function queueHash({ status = 'pending', q = '', type = '', page = 1 } = {}) {
+function queueHash({ status = 'pending', q = '', type = '', category = '', page = 1 } = {}) {
   const params = new URLSearchParams();
   if (status !== 'pending') params.set('status', status);
   if (q) params.set('q', q);
   if (type) params.set('type', type);
+  if (category) params.set('category', category);
   if (page > 1) params.set('page', page);
   return `#laporan${params.size ? `?${params}` : ''}`;
 }
@@ -63,6 +66,7 @@ function queueOptions(params) {
   return {
     status: ['pending', 'verified', 'rejected'].includes(status) ? status : 'pending',
     type: ['hilang', 'temuan'].includes(type) ? type : '',
+    category: (params.get('category') || '').slice(0, 50),
     q: (params.get('q') || '').slice(0, 100),
     page: Math.min(100000, Math.max(1, Number.parseInt(params.get('page'), 10) || 1)),
   };
@@ -97,7 +101,7 @@ function showDashboard({ stats, trend, categories, recentReports }) {
       <section class="panel"><h2>Tren laporan · 7 hari terakhir</h2><p class="muted">Berdasarkan tanggal kejadian</p>
         <div class="bars">${trend.map(({ date: day, count }) => `<figure><div class="bar-track" aria-hidden="true"><div class="bar" style="height:${100 * count / highest}%"></div></div><figcaption title="${escape(date(day))}">${weekdayFormat.format(new Date(`${day}T00:00:00Z`))}<small>${Number(count)}</small></figcaption></figure>`).join('')}</div>
       </section>
-      <section class="panel"><h2>Laporan per kategori</h2><div class="breakdown">
+      <section class="panel"><div class="section-header"><h2>Laporan per kategori</h2><a class="button" href="#kategori">Lihat Kategori</a></div><div class="breakdown">
         <div class="donut" aria-hidden="true" style="background:${total ? `conic-gradient(${slices.join(',')})` : '#dce5ed'}"><strong>${total}</strong></div>
         ${total ? `<ul class="legend">${categories.map((row, i) => `<li><span class="dot" style="background:${chartColors[i % chartColors.length]}"></span>${escape(category(row.category))}<strong>${Number(row.count)}</strong></li>`).join('')}</ul>` : '<p class="muted">Belum ada laporan.</p>'}
       </div></section>
@@ -108,7 +112,7 @@ function showDashboard({ stats, trend, categories, recentReports }) {
 
 function showQueue({ reports, page, hasNext }, options) {
   activeQueue = options;
-  const empty = options.q || options.type ? 'Tidak ada laporan yang cocok dengan filter.' : `Belum ada laporan berstatus ${labels[options.status].toLowerCase()}.`;
+  const empty = options.q || options.type || options.category ? 'Tidak ada laporan yang cocok dengan filter.' : `Belum ada laporan berstatus ${labels[options.status].toLowerCase()}.`;
   screen.innerHTML = `<section class="panel">
     <nav class="tabs" aria-label="Status laporan">${['pending', 'verified', 'rejected'].map(status => `<a class="button" ${status === options.status ? 'aria-current="page"' : ''} href="${escape(queueHash({ ...options, status, page: 1 }))}">${labels[status]}</a>`).join('')}</nav>
     <form class="filters" id="report-filters">
@@ -116,6 +120,7 @@ function showQueue({ reports, page, hasNext }, options) {
       <label>Jenis laporan<select name="type"><option value="">Semua jenis</option>${['hilang', 'temuan'].map(type => `<option value="${type}" ${type === options.type ? 'selected' : ''}>${labels[type]}</option>`).join('')}</select></label>
       <button type="submit">Cari</button>
     </form>
+    ${options.category ? `<div class="section-header"><p>Kategori: <strong>${escape(category(options.category))}</strong></p><a class="button" href="${escape(queueHash({ ...options, category: '', page: 1 }))}">Hapus filter kategori</a></div>` : ''}
     ${reports.length ? reportTable(reports, false, queueHash(options)) : `<p class="empty">${empty}</p>`}
     <div class="pagination"><span class="muted">Halaman ${page}</span><div class="actions">
       ${page > 1 ? `<a class="button" href="${escape(queueHash({ ...options, page: page - 1 }))}">Sebelumnya</a>` : ''}
@@ -123,10 +128,52 @@ function showQueue({ reports, page, hasNext }, options) {
     </div></div></section>`;
 }
 
+function summaryTable(title, headers, rows) {
+  return `<table class="reports-table" aria-label="${escape(title)}">
+    <thead><tr>${headers.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map((value, i) => `<td data-label="${headers[i]}">${value}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+function showCategories({ categories }) {
+  const table = summaryTable('Jumlah laporan per kategori', ['Kategori', 'Total', 'Menunggu', 'Disetujui', 'Ditolak'], categories.map(row => [
+    `<strong>${escape(category(row.category))}</strong>`, Number(row.total),
+    ...['pending', 'verified', 'rejected'].map(status => row[status]
+      ? `<a class="report-link" href="${escape(queueHash({ category: row.category, status }))}" aria-label="${escape(category(row.category))}: ${Number(row[status])} laporan ${labels[status].toLowerCase()}">${Number(row[status])}</a>`
+      : '0'),
+  ]));
+  screen.innerHTML = `<section class="panel info"><h2>Laporan per kategori</h2><p class="muted">Pilih jumlah pada kolom status untuk membuka antrean laporan.</p>${table}</section>`;
+}
+
+function activityHash(action = '', page = 1) {
+  const params = new URLSearchParams();
+  if (action) params.set('action', action);
+  if (page > 1) params.set('page', page);
+  return `#activity-log${params.size ? `?${params}` : ''}`;
+}
+
+function showActivity({ entries, page, hasNext }, action) {
+  const table = summaryTable('Riwayat keputusan admin', ['Waktu (WIB)', 'Admin', 'Keputusan', 'Laporan'], entries.map(row => {
+    const time = new Date(row.createdAt);
+    const back = new URLSearchParams({ back: activityHash(action, page) });
+    return [
+      Number.isFinite(time.getTime()) ? escape(activityDateFormat.format(time)) : '—',
+      escape(row.adminName), pill(row.action === 'approve' ? 'verified' : 'rejected'),
+      `<a class="report-link" href="#laporan/${Number(row.reportId)}?${escape(back)}">#${Number(row.reportId)} ${escape(row.reportTitle)}</a>`,
+    ];
+  }));
+  screen.innerHTML = `<section class="panel">
+    <nav class="tabs" aria-label="Filter keputusan">${['', 'approve', 'reject'].map(value => `<a class="button" ${value === action ? 'aria-current="page"' : ''} href="${escape(activityHash(value))}">${activityLabels[value] || 'Semua'}</a>`).join('')}</nav>
+    ${entries.length ? table : '<p class="empty">Belum ada aktivitas verifikasi untuk filter ini.</p>'}
+    <div class="pagination"><span class="muted">Halaman ${Number(page)}</span><div class="actions">
+      ${page > 1 ? `<a class="button" href="${escape(activityHash(action, page - 1))}">Sebelumnya</a>` : ''}
+      ${hasNext && page < 100000 ? `<a class="button" href="${escape(activityHash(action, page + 1))}">Berikutnya</a>` : ''}
+    </div></div></section>`;
+}
+
 function showDetail(report, back) {
   activeDetail = report;
   const fields = [['Kategori', category(report.category)], ['Tanggal kejadian', date(report.occurredAt)], ['Lokasi', report.location], ['Pelapor', report.reporterName]];
-  screen.innerHTML = `<a class="back" href="${escape(back)}">Kembali ke antrean</a>
+  screen.innerHTML = `<a class="back" href="${escape(back)}">${back.startsWith('#activity-log') ? 'Kembali ke Activity Log' : 'Kembali ke antrean'}</a>
     <section class="panel"><div class="badges"><strong>#${escape(report.id)}</strong>${pill(report.type)}${pill(report.status)}</div>
       <h2 class="detail-heading">${escape(report.title)}</h2></section>
     <div class="detail-grid"><div class="info">
@@ -157,9 +204,15 @@ async function render({ focus = false, keepNotice = false } = {}) {
   const [view, ...query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query.join('?'));
   const detailId = /^laporan\/([1-9]\d{0,9})$/.exec(view)?.[1];
-  const section = detailId || view === 'laporan' ? 'laporan' : 'dashboard';
-  $('page-title').textContent = detailId ? 'Detail Laporan' : section === 'laporan' ? 'Kelola Laporan' : 'Dashboard';
-  $('page-subtitle').textContent = section === 'laporan' ? 'Verifikasi laporan barang hilang dan temuan' : 'Ringkasan aktivitas sistem LoFo';
+  const sections = {
+    dashboard: ['Dashboard', 'Ringkasan aktivitas sistem LoFo'],
+    laporan: ['Kelola Laporan', 'Verifikasi laporan barang hilang dan temuan'],
+    kategori: ['Kategori', 'Pantau laporan berdasarkan kategori dan status'],
+    'activity-log': ['Activity Log', 'Riwayat persetujuan dan penolakan laporan'],
+  };
+  const section = detailId ? 'laporan' : Object.hasOwn(sections, view) ? view : 'dashboard';
+  $('page-title').textContent = detailId ? 'Detail Laporan' : sections[section][0];
+  $('page-subtitle').textContent = sections[section][1];
   document.querySelectorAll('[data-section]').forEach(link => {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -170,12 +223,21 @@ async function render({ focus = false, keepNotice = false } = {}) {
     if (detailId) {
       const { report } = await api(`${apiBase}/reports/${detailId}`, { signal });
       const candidate = params.get('back') || '';
-      const back = /^#laporan(?:\?|$)/.test(candidate) ? candidate : '#laporan';
+      const back = /^#(?:laporan|activity-log)(?:\?|$)/.test(candidate) ? candidate : '#laporan';
       if (version === requestVersion) showDetail(report, back);
     } else if (section === 'laporan') {
       const options = queueOptions(params);
       const data = await api(`${apiBase}/reports?${new URLSearchParams(options)}`, { signal });
       if (version === requestVersion) showQueue(data, options);
+    } else if (section === 'kategori') {
+      const data = await api(`${apiBase}/categories`, { signal });
+      if (version === requestVersion) showCategories(data);
+    } else if (section === 'activity-log') {
+      const action = params.get('action');
+      const filter = Object.hasOwn(activityLabels, action) ? action : '';
+      const page = Math.min(100000, Math.max(1, Number.parseInt(params.get('page'), 10) || 1));
+      const data = await api(`${apiBase}/activity-log?${new URLSearchParams({ action: filter, page })}`, { signal });
+      if (version === requestVersion) showActivity(data, filter);
     } else {
       const data = await api(`${apiBase}/dashboard`, { signal });
       if (version === requestVersion) showDashboard(data);

@@ -9,7 +9,7 @@ const mysql = require('mysql2/promise');
 const { createLoFoServer } = require('../backend/server.cjs');
 const { createSession } = require('../backend/auth.cjs');
 
-const admin = { id: 1, role: 'admin' };
+const admin = { id: 1, name: 'Admin Tes', role: 'admin' };
 async function serve(t, { user = admin, ...options } = {}) {
   const server = createLoFoServer({ sessionReader: async () => user, ...options });
   server.listen(0, '127.0.0.1');
@@ -28,6 +28,8 @@ test('dashboard menggantikan placeholder tanpa mengubah proteksi halaman', async
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Kelola Laporan/);
+  assert.match(html, /href="#kategori"/);
+  assert.match(html, /href="#activity-log"/);
   assert.match(html, /src="assets\/js\/admin\.js"/);
   assert.doesNotMatch(html, /Dashboard belum aktif/);
   for (const asset of ['assets/css/admin.css', 'assets/js/admin.js']) {
@@ -40,7 +42,7 @@ test('API dashboard, antrean, detail, foto dan keputusan hanya untuk Admin', asy
     const url = await serve(t, { user });
     const page = await fetch(`${url}/dashboard.html`, { redirect: 'manual' });
     assert.equal(page.headers.get('location'), destination);
-    for (const path of ['/api/admin/dashboard', reportsPath, `${reportsPath}/4`, `${reportsPath}/4/photos/2`]) {
+    for (const path of ['/api/admin/dashboard', '/api/admin/categories', '/api/admin/activity-log', reportsPath, `${reportsPath}/4`, `${reportsPath}/4/photos/2`]) {
       const response = await fetch(`${url}${path}`);
       assert.equal(response.status, status, path);
       assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -55,15 +57,21 @@ test('validasi keputusan dan filter dilakukan sebelum DB', async (t) => {
     assert.equal((await post(url, data)).status, 422);
   }
   assert.equal((await post(url, { decision: 'approve' }, { Origin: 'https://example.org' })).status, 403);
-  for (const query of ['status=lain', 'type=lain', 'page=0', 'q=' + 'a'.repeat(101)]) {
+  for (const query of ['status=lain', 'type=lain', 'page=0', 'q=' + 'a'.repeat(101), 'category=' + 'a'.repeat(51)]) {
     assert.equal((await fetch(`${url}${reportsPath}?${query}`)).status, 400);
+  }
+  for (const query of ['action=lain', 'page=0', 'page=100001']) {
+    assert.equal((await fetch(`${url}/api/admin/activity-log?${query}`)).status, 400);
   }
 });
 
 test('keputusan hanya mengubah pending; alasan disimpan dan konflik tidak menimpa', async (t) => {
   let status = 'pending';
   let reason = null;
-  const db = { async execute(sql, values) {
+  const log = [];
+  let commits = 0;
+  let rollbacks = 0;
+  const conn = { async beginTransaction() {}, async commit() { commits++; }, async rollback() { rollbacks++; }, release() {}, async execute(sql, values) {
     if (/UPDATE reports/.test(sql)) {
       assert.match(sql, /WHERE id = \? AND status = 'pending'/);
       if (status !== 'pending') return [{ affectedRows: 0 }];
@@ -73,15 +81,69 @@ test('keputusan hanya mengubah pending; alasan disimpan dan konflik tidak menimp
       reason = newReason;
       return [{ affectedRows: 1 }];
     }
+    if (/INSERT INTO admin_activity_log/.test(sql)) {
+      log.push(values);
+      return [{ affectedRows: 1 }];
+    }
     assert.match(sql, /SELECT id FROM reports/);
     return [[{ id: 4 }]];
   } };
+  const db = { async getConnection() { return conn; } };
   const url = await serve(t, { db });
   const response = await post(url, { decision: 'reject', reason: '  Lokasi belum jelas.  ' });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { report: { id: 4, status: 'rejected', rejectionReason: 'Lokasi belum jelas.' } });
   assert.equal((await post(url, { decision: 'approve' })).status, 409);
   assert.equal(reason, 'Lokasi belum jelas.');
+  assert.deepEqual(log, [[1, 'Admin Tes', 'reject', 4]]);
+  assert.equal(commits, 1);
+  assert.equal(rollbacks, 1);
+});
+
+test('keputusan dibatalkan jika penulisan activity log gagal', async (t) => {
+  const calls = [];
+  const conn = {
+    async beginTransaction() { calls.push('begin'); },
+    async execute(sql) {
+      if (/UPDATE reports/.test(sql)) return [{ affectedRows: 1 }];
+      assert.match(sql, /INSERT INTO admin_activity_log/);
+      throw new Error('DB log gagal');
+    },
+    async commit() { calls.push('commit'); },
+    async rollback() { calls.push('rollback'); },
+    release() { calls.push('release'); },
+  };
+  const url = await serve(t, { db: { async getConnection() { return conn; } } });
+  assert.equal((await post(url, { decision: 'approve' })).status, 500);
+  assert.deepEqual(calls, ['begin', 'rollback', 'release']);
+});
+
+test('kategori memuat semua status dan kategori bawaan tanpa laporan', async (t) => {
+  const db = { async execute(sql) {
+    assert.match(sql, /GROUP BY category, status/);
+    return [[{ category: 'dompet', status: 'pending', count: 2 }, { category: 'dompet', status: 'verified', count: 1 }]];
+  } };
+  const url = await serve(t, { db });
+  const response = await fetch(`${url}/api/admin/categories`);
+  assert.equal(response.status, 200);
+  const { categories } = await response.json();
+  assert.deepEqual(categories.find(row => row.category === 'dompet'), { category: 'dompet', total: 3, pending: 2, verified: 1, rejected: 0 });
+  assert.deepEqual(categories.find(row => row.category === 'kunci'), { category: 'kunci', total: 0, pending: 0, verified: 0, rejected: 0 });
+});
+
+test('activity log memfilter keputusan dan membatasi halaman', async (t) => {
+  const db = { async execute(sql, params) {
+    assert.match(sql, /WHERE action = \? ORDER BY id DESC LIMIT \? OFFSET \?/);
+    assert.deepEqual(params, ['reject', 26, 25]);
+    return [Array.from({ length: 26 }, (_, i) => ({ id: 100 - i, action: 'reject' }))];
+  } };
+  const url = await serve(t, { db });
+  const response = await fetch(`${url}/api/admin/activity-log?action=reject&page=2`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.page, 2);
+  assert.equal(data.entries.length, 25);
+  assert.equal(data.hasNext, true);
 });
 
 test('foto hanya bisa dibaca melalui pasangan ID laporan/foto; nama penyimpanan tidak keluar', async (t) => {
@@ -132,12 +194,14 @@ test('MariaDB: sesi asli, migrasi lama, keputusan tunggal, dan visibilitas publi
   });
   await conn.changeUser({ database: schema });
   await conn.query(schemaSql.replace("'pending', 'verified', 'rejected'", "'pending', 'verified'")
+    .split('CREATE TABLE IF NOT EXISTS admin_activity_log')[0]
     .replace(/  (?:rejection_reason|INDEX idx_reports_status_date)[^\n]+\n/g, ''));
   await conn.query("INSERT INTO users (name, email, password_hash, role) VALUES ('Admin Tes', 'admin@example.test', 'test', 'admin'), ('Pelapor Tes', 'user@example.test', 'test', 'user')");
   await conn.query(`INSERT INTO reports (title, description, type, category, location, occurred_at, dropoff, user_id) VALUES
     ('Dompet cokelat', 'Kulit', 'temuan', 'dompet', 'Perpustakaan', CURRENT_DATE, 'pos-satpam', 2),
     ('Kunci motor', 'Gantungan hitam', 'hilang', 'kunci', 'Parkiran', CURRENT_DATE, NULL, 2)`);
   await conn.query(await readFile(join(__dirname, '../backend/migrations/003-admin-verification.sql'), 'utf8'));
+  await conn.query(await readFile(join(__dirname, '../backend/migrations/004-admin-activity-log.sql'), 'utf8'));
 
   const url = await serve(t, { db, sessionReader: undefined });
   const adminCookie = `lofo_session=${(await createSession(db, 1)).token}`;
@@ -152,8 +216,10 @@ test('MariaDB: sesi asli, migrasi lama, keputusan tunggal, dan visibilitas publi
   assert.equal(overview.trend.length, 7);
   assert.equal(overview.trend.at(-1).count, 2);
   assert.equal(overview.recentReports[0].reporterName, 'Pelapor Tes');
-  const filtered = await (await get(`${reportsPath}?type=temuan&q=%231`)).json();
+  const filtered = await (await get(`${reportsPath}?type=temuan&q=%231&category=dompet`)).json();
   assert.deepEqual(filtered.reports.map(r => r.id), [1]);
+  assert.deepEqual((await (await get(`${reportsPath}?category=dokumen`)).json()).reports, []);
+  assert.deepEqual((await (await get('/api/admin/activity-log')).json()).entries, []);
   assert.deepEqual((await (await get('/api/reports')).json()).reports, []);
   const competing = await Promise.all([decide(1, 'approve'), decide(1, 'approve')]);
   assert.deepEqual(competing.map(r => r.status).sort(), [200, 409]);
@@ -164,4 +230,12 @@ test('MariaDB: sesi asli, migrasi lama, keputusan tunggal, dan visibilitas publi
   assert.equal(report.status, 'rejected');
   assert.deepEqual((await (await get('/api/reports')).json()).reports.map(r => r.id), [1]);
   assert.equal((await (await get('/api/admin/dashboard')).json()).recentReports.length, 0);
+  const { entries } = await (await get('/api/admin/activity-log')).json();
+  assert.deepEqual(entries.map(({ adminName, action, reportId, reportTitle }) => [adminName, action, reportId, reportTitle]), [
+    ['Admin Tes', 'reject', 2, 'Kunci motor'], ['Admin Tes', 'approve', 1, 'Dompet cokelat'],
+  ]);
+  assert.match(entries[0].createdAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  const { categories } = await (await get('/api/admin/categories')).json();
+  assert.equal(categories.find(row => row.category === 'dompet').verified, 1);
+  assert.equal(categories.find(row => row.category === 'kunci').rejected, 1);
 });

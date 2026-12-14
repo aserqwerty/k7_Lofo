@@ -1,11 +1,13 @@
 const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
+const { categories: builtInCategories } = require('./submission.cjs');
 
 const reportColumns = `r.id, r.title, r.type, r.category, r.location, r.status,
   DATE_FORMAT(r.occurred_at, '%Y-%m-%d') AS occurredAt, u.name AS reporterName`;
 const reportSource = 'FROM reports r LEFT JOIN users u ON u.id = r.user_id';
 const recentFirst = 'ORDER BY r.occurred_at DESC, r.id DESC';
 const statuses = ['pending', 'verified', 'rejected'];
+const actions = ['approve', 'reject'];
 const pageSize = 25;
 
 async function dashboard(db) {
@@ -37,19 +39,51 @@ function reportId(value) {
   return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 4294967295 ? Number(value) : null;
 }
 
+function pageNumber(params) {
+  const raw = params.get('page') ?? '1';
+  return /^[1-9]\d{0,5}$/.test(raw) && Number(raw) <= 100000 ? Number(raw) : null;
+}
+
+async function listCategories(db) {
+  const [rows] = await db.execute(`SELECT category, status, COUNT(*) AS count
+    FROM reports GROUP BY category, status ORDER BY category`);
+  const emptyCategory = category => ({ category, total: 0, pending: 0, verified: 0, rejected: 0 });
+  const counts = new Map(builtInCategories.map(category => [category, emptyCategory(category)]));
+  for (const row of rows) {
+    const category = row.category.toLowerCase();
+    if (!counts.has(category)) counts.set(category, emptyCategory(row.category));
+    const count = counts.get(category);
+    count[row.status] += Number(row.count);
+    count.total += Number(row.count);
+  }
+  return { categories: [...counts.values()] };
+}
+
+async function listActivity(db, params) {
+  const action = params.get('action') ?? '';
+  const page = pageNumber(params);
+  if ((action && !actions.includes(action)) || !page) return null;
+  const [rows] = await db.execute(`SELECT id, admin_name AS adminName, report_id AS reportId,
+    report_title AS reportTitle, action, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS createdAt
+    FROM admin_activity_log ${action ? 'WHERE action = ?' : ''} ORDER BY id DESC LIMIT ? OFFSET ?`,
+  [...(action ? [action] : []), pageSize + 1, (page - 1) * pageSize]);
+  return { entries: rows.slice(0, pageSize), page, hasNext: rows.length > pageSize };
+}
+
 async function listReports(db, params) {
   const status = params.get('status') ?? 'pending';
   const type = params.get('type') ?? '';
+  const category = params.get('category') ?? '';
   const q = (params.get('q') ?? '').trim();
-  const rawPage = params.get('page') ?? '1';
-  const page = Number(rawPage);
+  const page = pageNumber(params);
   if (!statuses.includes(status) || !['', 'hilang', 'temuan'].includes(type) ||
-      q.length > 100 || !/^[1-9]\d{0,5}$/.test(rawPage) || page > 100000) return null;
+      q.length > 100 || category.length > 50 || !page) return null;
   const [rows] = await db.execute(`SELECT ${reportColumns} ${reportSource}
     WHERE r.status = ? AND (? = '' OR r.type = ?)
+      AND (? = '' OR r.category = ?)
       AND (? = '' OR INSTR(LOWER(r.title), LOWER(?)) > 0 OR r.id = ?)
     ${recentFirst} LIMIT ? OFFSET ?`,
-  [status, type, type, q, q, reportId(q.replace(/^#/, '')), pageSize + 1, (page - 1) * pageSize]);
+  [status, type, type, category, category, q, q, reportId(q.replace(/^#/, '')), pageSize + 1, (page - 1) * pageSize]);
   return { reports: rows.slice(0, pageSize), page, hasNext: rows.length > pageSize };
 }
 
@@ -72,12 +106,28 @@ async function readPhoto(db, uploadsDir, id, photoId) {
   }
 }
 
-async function decide(db, id, status, reason) {
-  const [result] = await db.execute(`UPDATE reports SET status = ?, rejection_reason = ?
-    WHERE id = ? AND status = 'pending'`, [status, reason, id]);
-  if (result.affectedRows === 1) return 200;
-  const [[report]] = await db.execute('SELECT id FROM reports WHERE id = ?', [id]);
-  return report ? 409 : 404;
+async function decide(db, id, action, reason, user) {
+  const status = action === 'approve' ? 'verified' : 'rejected';
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.execute(`UPDATE reports SET status = ?, rejection_reason = ?
+      WHERE id = ? AND status = 'pending'`, [status, reason, id]);
+    if (result.affectedRows !== 1) {
+      const [[report]] = await conn.execute('SELECT id FROM reports WHERE id = ?', [id]);
+      await conn.rollback();
+      return report ? 409 : 404;
+    }
+    await conn.execute(`INSERT INTO admin_activity_log (admin_id, admin_name, report_id, report_title, action, created_at)
+      SELECT ?, ?, id, title, ?, UTC_TIMESTAMP() FROM reports WHERE id = ?`, [user.id, user.name, action, id]);
+    await conn.commit();
+    return 200;
+  } catch (error) {
+    try { await conn.rollback(); } catch { conn.destroy(); }
+    throw error;
+  } finally {
+    conn.release();
+  }
 }
 
 async function handleAdmin(request, response, url, { db, uploadsDir, sessionReader, trustProxy, trustedRequest, readJson, sendJson }) {
@@ -90,8 +140,10 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
     if (user.role !== 'admin') return fail(403, 'Akses khusus Admin.');
     const match = /^\/api\/admin\/reports\/([^/]+)(?:(\/decision)|\/photos\/([^/]+))?$/.exec(url.pathname);
     const isDashboard = url.pathname === '/api/admin/dashboard';
+    const isCategories = url.pathname === '/api/admin/categories';
+    const isActivity = url.pathname === '/api/admin/activity-log';
     const isList = url.pathname === '/api/admin/reports';
-    if (!match && !isDashboard && !isList) return notFound();
+    if (!match && !isDashboard && !isCategories && !isActivity && !isList) return notFound();
 
     const allowed = match?.[2] ? 'POST' : 'GET';
     if (request.method !== allowed) {
@@ -99,6 +151,11 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
       return fail(405, 'Metode tidak didukung.');
     }
     if (isDashboard) return sendJson(response, 200, await dashboard(db));
+    if (isCategories) return sendJson(response, 200, await listCategories(db));
+    if (isActivity) {
+      const result = await listActivity(db, url.searchParams);
+      return result ? sendJson(response, 200, result) : fail(400, 'Filter aktivitas tidak valid.');
+    }
     if (isList) {
       const result = await listReports(db, url.searchParams);
       return result ? sendJson(response, 200, result) : fail(400, 'Filter antrean tidak valid.');
@@ -113,12 +170,12 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
         if (error.status) return fail(error.status, error.message);
         throw error;
       }
-      if (!['approve', 'reject'].includes(data.decision)) return fail(422, 'Keputusan tidak valid.');
+      if (!actions.includes(data.decision)) return fail(422, 'Keputusan tidak valid.');
       const rejected = data.decision === 'reject';
       const reason = rejected && typeof data.reason === 'string' ? data.reason.trim() : null;
       if (rejected && (!reason || reason.length > 500)) return fail(422, 'Isi alasan penolakan (1–500 karakter).');
       const status = rejected ? 'rejected' : 'verified';
-      const result = await decide(db, id, status, reason);
+      const result = await decide(db, id, data.decision, reason, user);
       if (result === 404) return notFound();
       if (result === 409) return fail(409, 'Laporan ini sudah diputuskan. Muat ulang untuk melihat status terbaru.');
       return sendJson(response, 200, { report: { id, status, rejectionReason: reason } });
