@@ -1330,6 +1330,12 @@ body[data-page="klaim"] .page { padding-bottom: calc(var(--bottom-h) + 110px); }
 .activity-card { overflow-wrap: anywhere; }
 .report-success h2 { font-size: 20px; scroll-margin-top: calc(var(--nav-h) + 16px); }
 .report-success .btn { align-self: start; white-space: normal; }
+.donasi-panel { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
+.donasi-panel h3 { font-size: 17px; scroll-margin-top: calc(var(--nav-h) + 16px); }
+.donasi-amounts { display: flex; flex-wrap: wrap; gap: 8px; }
+.donasi-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.donasi-nominal { max-width: 220px; }
+.donasi-qris { display: block; width: min(220px, 100%); height: auto; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
 .report-page [hidden] { display: none; }
 @media (any-pointer: coarse) {
   .photo-actions #ambil-foto, .photo-controls .photo-camera { display: inline-flex; }

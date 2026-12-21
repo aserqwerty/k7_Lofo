@@ -194,6 +194,7 @@
       form.hidden = true;
       byId('lapor-sukses-detail').textContent = `Nomor laporan: #${result.report.id}. ${lostReportId ? 'Pelapor barang hilang akan diberi tahu setelah Admin menyetujui temuanmu.' : 'Simpan nomor ini sebagai referensi.'}`;
       byId('lapor-sukses').hidden = false;
+      window.LoFoDonasi?.show(byId('donasi-lapor'), { contextType: 'report', contextId: result.report.id });
       byId('lapor-sukses-judul').focus();
     } catch (error) {
       const text = error instanceof TypeError ? 'Koneksi terputus. Penyimpanan laporan belum dapat dikonfirmasi.' : error.message;

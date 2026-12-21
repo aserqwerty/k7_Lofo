@@ -35,6 +35,12 @@ Setelah laporan, foto, dan referensi foto tersimpan: HTTP `201`, contoh `{"repor
 
 Kesalahan: `400` multipart rusak, `401` sesi tidak aktif, `403` asal browser ditolak, `413` ukuran melampaui batas, `415` bukan multipart, `422` isi tidak valid, `503` server sibuk. `500` atau koneksi terputus berarti penyimpanan belum dapat dikonfirmasi; jangan anggap laporan pasti gagal karena pengiriman ulang bisa membuat duplikat.
 
+## `POST /api/donations`
+
+Mencatat donasi sukarela yang diklaim pengguna setelah mengirim laporan atau klaim. Membutuhkan sesi pengguna dan permintaan JSON dari halaman LoFo. Isi: `contextType` (`report` atau `claim`), `contextId` (ID laporan/klaim milik akun yang login), dan `amount` opsional dalam rupiah (bilangan bulat 1000–10000000, atau kosong). Berhasil: HTTP `201`, contoh `{"donation":{"id":3,"contextType":"report","contextId":24,"amount":10000}}`. Satu catatan per pengguna dan konteks; pengiriman ulang mengembalikan catatan yang sama. Kesalahan: `401` sesi tidak aktif, `403` asal browser ditolak, `404` konteks tidak ditemukan atau bukan milik akun, `405` metode selain POST, `415` bukan JSON, `422` isi tidak valid.
+
+Catatan bersifat klaim pengguna: pembayaran terjadi di luar sistem melalui QRIS statis dan tidak diverifikasi server. Donasi tidak memengaruhi verifikasi laporan atau klaim.
+
 ## `POST /api/claims`
 
 Membutuhkan sesi pengguna. Kirim `multipart/form-data`.

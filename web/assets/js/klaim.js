@@ -147,6 +147,7 @@
       form.hidden = true;
       byId('claim-success-detail').textContent = `Nomor klaim: #${result.claim.id}. Simpan nomor ini sebagai referensi.`;
       byId('claim-success').hidden = false;
+      window.LoFoDonasi?.show(byId('donasi-klaim'), { contextType: 'claim', contextId: result.claim.id });
       byId('claim-success-title').focus();
     } catch (error) {
       const text = error instanceof TypeError

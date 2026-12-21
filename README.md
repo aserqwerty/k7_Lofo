@@ -234,7 +234,7 @@ k7_Lofo/
 | Foto laporan & bukti klaim privat | ✅ Berjalan (API Admin) |
 | OTP WhatsApp | ⬜ Belum |
 | Auto-matching | ⬜ Belum |
-| Donasi QRIS | ⬜ Belum |
+| Donasi QRIS | ✅ Berjalan (statis, catatan klaim pengguna) |
 | Proteksi role admin | ✅ Berjalan (sesi + role) |
 
 ---
@@ -253,7 +253,7 @@ k7_Lofo/
 - [x] Bukti klaim privat dan hanya dapat dibaca Admin
 - [ ] OTP WhatsApp 6 digit
 - [ ] Auto-matching dengan ambang kecocokan ≥ 70%
-- [ ] Donasi sukarela QRIS 2-state
+- [x] Donasi sukarela QRIS 2-state pasca lapor/klaim (catatan klaim pengguna, belum terverifikasi pembayaran)
 - [x] Pengujian unit dan integrasi (`node:test`)
 - [ ] Uji browser otomatis (Playwright opsional)
 
