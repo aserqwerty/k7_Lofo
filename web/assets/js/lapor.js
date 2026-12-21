@@ -13,6 +13,8 @@
   const photos = [];
   let replace = -1;
   let busy = false;
+  const lostReportId = maxPhotos > 1 ? new URLSearchParams(location.search).get('lostReportId') : null;
+  let linkReady = lostReportId === null;
 
   function message(id, text = '') {
     const element = byId(id);
@@ -23,7 +25,7 @@
   function updateControls() {
     const full = maxPhotos > 1 && photos.length >= maxPhotos;
     pick.disabled = capture.disabled = busy || full;
-    submit.disabled = busy;
+    submit.disabled = busy || !linkReady;
     list.querySelectorAll('button').forEach((button) => { button.disabled = busy; });
     byId('foto-label').textContent = maxPhotos === 1 && photos.length ? 'Ganti foto' : 'Pilih foto';
     byId('foto-jumlah').textContent = `${photos.length} / ${maxPhotos} foto dipilih`;
@@ -129,6 +131,23 @@
     return;
   }
 
+  if (lostReportId !== null) {
+    (async () => {
+      try {
+        if (!/^[1-9]\d{0,9}$/.test(lostReportId)) throw new Error();
+        const response = await fetch(`/api/reports/${lostReportId}`);
+        if (!response.ok) throw new Error();
+        const { report } = await response.json();
+        if (!report.canReportFound) throw new Error();
+        message('lapor-terkait', `Terkait laporan hilang: ${report.title}`);
+        linkReady = true;
+      } catch {
+        message('lapor-terkait', 'Laporan hilang tidak tersedia untuk ditautkan. Kembali ke Cari Barang atau buka form Lapor Temuan tanpa tautan.');
+      }
+      updateControls();
+    })();
+  }
+
   pick.addEventListener('click', () => openPicker(gallery, maxPhotos === 1 && photos.length ? 0 : -1));
   capture.addEventListener('click', () => openPicker(camera, maxPhotos === 1 && photos.length ? 0 : -1));
   gallery.addEventListener('change', selectFiles);
@@ -138,7 +157,7 @@
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (busy || form.hidden) return;
+    if (busy || form.hidden || !linkReady) return;
     for (const control of form.querySelectorAll('[required]')) {
       if (!control.value.trim()) {
         control.setCustomValidity('Kolom ini wajib diisi.');
@@ -148,6 +167,7 @@
     }
     busy = true;
     const body = new FormData(form);
+    if (lostReportId !== null) body.set('lostReportId', lostReportId);
     photos.forEach(({ file }) => body.append('photos', file));
     const controls = [...form.querySelectorAll('.input, .textarea, .select')];
     controls.forEach((control) => { control.disabled = true; });
@@ -172,7 +192,7 @@
       renderPhotos();
       form.reset();
       form.hidden = true;
-      byId('lapor-sukses-detail').textContent = `Nomor laporan: #${result.report.id}. Simpan nomor ini sebagai referensi.`;
+      byId('lapor-sukses-detail').textContent = `Nomor laporan: #${result.report.id}. ${lostReportId ? 'Pelapor barang hilang akan diberi tahu setelah Admin menyetujui temuanmu.' : 'Simpan nomor ini sebagai referensi.'}`;
       byId('lapor-sukses').hidden = false;
       byId('lapor-sukses-judul').focus();
     } catch (error) {

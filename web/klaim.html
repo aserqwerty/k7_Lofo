@@ -17,7 +17,7 @@
     <a class="back-link" id="claim-back" href="cari.html"><span data-icon="arrow-left"></span>Kembali ke detail barang</a>
     <div class="page-head">
       <h1>Klaim Barang</h1>
-      <p>Jelaskan ciri barang yang tidak tampil publik. Admin akan memeriksa bukti sebelum menyetujui klaim.</p>
+      <p>Jelaskan ciri barang yang tidak terlihat di katalog. Admin memeriksa bukti kepemilikan dan kartu identitas secara terpisah.</p>
     </div>
 
     <div class="form-layout">
@@ -47,6 +47,16 @@
             </fieldset>
           </section>
 
+          <section class="card card--pad stack-sm" aria-labelledby="claim-identity-title">
+            <h2 id="claim-identity-title">Identitas pengklaim</h2>
+            <p class="field__hint" id="claim-identity-help">Unggah foto bagian depan KTM atau KTP yang jelas dan tidak buram. Format JPG, PNG, atau WebP, maksimal 5 MB.</p>
+            <div class="field">
+              <label for="claim-identity">Foto KTM atau KTP <span class="req">*</span></label>
+              <input class="input" type="file" id="claim-identity" name="identity" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="claim-identity-help claim-identity-retention" required>
+            </div>
+            <p class="small muted" id="claim-identity-retention">Hanya Admin yang bisa melihat kartu saat klaim menunggu. Akses berakhir setelah keputusan atau 30 hari, mana yang lebih dulu. Kartu tidak membuktikan bahwa barang itu milikmu.</p>
+          </section>
+
           <noscript><p class="small">Aktifkan JavaScript dan buka LoFo melalui server agar bisa mengirim klaim.</p></noscript>
           <p class="report-error" id="claim-error" role="alert" hidden></p>
           <div class="action-bar report-actions">
@@ -58,10 +68,10 @@
         <section class="card card--pad stack-sm report-success" id="claim-success" hidden>
           <h2 tabindex="-1" id="claim-success-title">Klaim terkirim</h2>
           <p id="claim-success-detail"></p>
-          <p><strong>Menunggu verifikasi Admin.</strong> Kamu bisa memantau keputusan melalui halaman ini.</p>
+          <p><strong>Menunggu verifikasi Admin.</strong> Pantau keputusan di Riwayat Klaim.</p>
           <div class="row wrap">
-            <a class="btn btn--primary" id="claim-success-detail-link" href="cari.html">Lihat Detail Barang</a>
-            <a class="btn btn--ghost" href="cari.html">Cari Barang Lain</a>
+            <a class="btn btn--primary" href="laporan-saya.html?view=claims">Riwayat Klaim</a>
+            <a class="btn btn--ghost" id="claim-success-detail-link" href="cari.html">Lihat Detail Barang</a>
           </div>
         </section>
       </div>

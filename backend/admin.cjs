@@ -1,8 +1,7 @@
-const { readFile } = require('node:fs/promises');
-const { join } = require('node:path');
 const { categories: builtInCategories } = require('./submission.cjs');
+const { readReportPhoto } = require('./reports.cjs');
 const {
-  ClaimError, adminClaimDetail, adminListClaims, adminReadProof, decideClaim,
+  ClaimError, adminClaimDetail, adminListClaims, adminReadIdentity, adminReadProof, decideClaim,
 } = require('./claims.cjs');
 const { UserError, adminListUsers, setUserStatus } = require('./users.cjs');
 
@@ -104,17 +103,6 @@ async function detail(db, id) {
   return { ...report, photos: photos.map(photo => ({ id: photo.id, url: `/api/admin/reports/${id}/photos/${photo.id}` })) };
 }
 
-async function readPhoto(db, uploadsDir, id, photoId) {
-  const [[photo]] = await db.execute('SELECT storage_key FROM report_photos WHERE report_id = ? AND id = ?', [id, photoId]);
-  if (!photo || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/.test(photo.storage_key)) return null;
-  try {
-    return await readFile(join(uploadsDir, photo.storage_key));
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-}
-
 async function decide(db, id, action, reason, user) {
   const status = action === 'approve' ? 'verified' : 'rejected';
   const conn = await db.getConnection();
@@ -153,7 +141,7 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
     if (!user) return fail(401, 'Masuk dulu untuk membuka halaman Admin.');
     if (user.role !== 'admin') return fail(403, 'Akses khusus Admin.');
     const reportMatch = /^\/api\/admin\/reports\/([^/]+)(?:(\/decision)|\/photos\/([^/]+))?$/.exec(url.pathname);
-    const claimMatch = /^\/api\/admin\/claims\/([^/]+)(?:\/(decision|photo))?$/.exec(url.pathname);
+    const claimMatch = /^\/api\/admin\/claims\/([^/]+)(?:\/(decision|photo|identity))?$/.exec(url.pathname);
     const userMatch = /^\/api\/admin\/users\/([^/]+)\/status$/.exec(url.pathname);
     const isDashboard = url.pathname === '/api/admin/dashboard';
     const isCategories = url.pathname === '/api/admin/categories';
@@ -211,6 +199,10 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
         const photo = await adminReadProof(db, uploadsDir, id);
         return photo ? sendImage(response, photo) : notFound();
       }
+      if (claimMatch[2] === 'identity') {
+        const image = await adminReadIdentity(db, id);
+        return image ? sendImage(response, image) : notFound();
+      }
       if (claimMatch[2] === 'decision') {
         if (!trustedRequest(request, trustProxy)) return fail(403, 'Ambil keputusan dari halaman LoFo.');
         let data;
@@ -248,7 +240,7 @@ async function handleAdmin(request, response, url, { db, uploadsDir, sessionRead
     }
     if (reportMatch[3]) {
       const photoId = reportId(reportMatch[3]);
-      const photo = photoId ? await readPhoto(db, uploadsDir, id, photoId) : null;
+      const photo = photoId ? await readReportPhoto(db, uploadsDir, id, photoId, false) : null;
       return photo ? sendImage(response, photo) : notFound();
     }
     const report = await detail(db, id);

@@ -20,15 +20,15 @@
         <form class="catalog-search" id="report-search" role="search" aria-label="Pencarian laporan" action="cari.html">
           <label class="sr-only" for="q">Kata kunci laporan</label>
           <span data-icon="search" aria-hidden="true"></span>
-          <input class="input" type="search" id="q" name="q" maxlength="100" placeholder="Cari nama barang atau lokasi…">
+          <input class="input" type="search" id="q" name="q" maxlength="100" placeholder="Cari nama barang…">
           <button class="btn btn--primary btn--sm" type="submit">Cari</button>
         </form>
-        <button class="btn btn--ghost catalog-filter-toggle" type="button" id="toggle-filters" aria-controls="report-filters" aria-expanded="false"><span data-icon="filter" aria-hidden="true"></span>Filter Lanjutan</button>
+        <button class="btn btn--ghost catalog-filter-toggle" type="button" id="toggle-filters" aria-controls="report-filters" aria-expanded="false" hidden><span data-icon="filter" aria-hidden="true"></span>Filter Lanjutan</button>
       </div>
     </div>
   </section>
-  <div class="container catalog-layout">
-    <aside class="catalog-filters" id="report-filters" aria-labelledby="filter-title">
+  <div class="container catalog-layout catalog-layout--guest">
+    <aside class="catalog-filters" id="report-filters" aria-labelledby="filter-title" hidden>
       <form id="filter-form">
         <div class="row-between"><h2 id="filter-title">Filter</h2><button class="catalog-reset" type="button" id="reset-filters">Reset</button></div>
         <fieldset>
@@ -59,6 +59,7 @@
         <label class="sr-only" for="sort">Urutkan</label>
         <select class="select" id="sort"><option value="newest">Terbaru</option><option value="oldest">Terlama</option></select>
       </div>
+      <p class="small muted" id="catalog-guest-note" hidden>Masuk untuk melihat foto, detail barang, dan memakai filter lanjutan.</p>
       <div class="item-list" id="report-list" aria-busy="true"></div>
       <div class="catalog-empty" id="report-message" hidden>
         <span data-icon="search" aria-hidden="true"></span>

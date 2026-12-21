@@ -11,15 +11,21 @@
 <main class="page">
   <div class="container stack">
     <div class="page-head"><h1>Laporan Saya</h1></div>
-    <section class="card card--pad stack-sm">
-      <h2>Riwayat laporan belum tersedia</h2>
-      <p class="muted">Riwayat laporan belum tersedia. Simpan nomor laporan yang tampil setelah pengiriman.</p>
-      <div><a class="btn btn--ghost" href="cari.html">Cari Barang</a></div>
+    <nav class="row wrap" aria-label="Riwayat saya">
+      <a class="btn btn--ghost" data-history-view="reports" href="laporan-saya.html">Laporan Saya</a>
+      <a class="btn btn--ghost" data-history-view="claims" href="laporan-saya.html?view=claims">Riwayat Klaim</a>
+      <a class="btn btn--ghost" href="notifikasi.html">Notifikasi</a>
+    </nav>
+    <section class="stack" aria-label="Daftar riwayat" data-history="reports">
+      <p class="muted" role="status" data-history-message>Memuat riwayat…</p>
+      <div class="stack-sm" data-history-items></div>
+      <nav class="row wrap" data-history-pages aria-label="Halaman riwayat"></nav>
     </section>
   </div>
 </main>
 <div id="site-footer"></div>
 <div id="site-bottomnav"></div>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/activity.js"></script>
 </body>
 </html>

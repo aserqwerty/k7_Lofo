@@ -10,6 +10,7 @@ const pageSize = 25;
 const proofMin = 20;
 const proofMax = 2000;
 const autoRejectReason = 'Barang sudah diklaim oleh pengguna lain.';
+const identityAvailable = 'identity_photo IS NOT NULL AND identity_expires_at > UTC_TIMESTAMP()';
 
 class ClaimError extends Error {
   constructor(status, message) {
@@ -40,15 +41,18 @@ async function readClaimSubmission(request) {
     if (!report) throw new ClaimError(422, 'Barang yang diklaim tidak valid.');
     const photos = form.getAll('photo');
     if (photos.length > 1) throw new ClaimError(422, 'Klaim hanya dapat memuat satu foto bukti.');
+    const identities = form.getAll('identity');
+    if (identities.length !== 1) throw new ClaimError(422, 'Unggah satu foto bagian depan KTM atau KTP.');
+    const identity = await normalizePhoto(identities[0]);
     const photo = photos.length ? await normalizePhoto(photos[0]) : null;
-    return { reportId: report, proof, photo };
+    return { reportId: report, proof, photo, identity };
   } catch (error) {
     if (error instanceof SubmissionError) throw new ClaimError(error.status, error.message);
     throw error;
   }
 }
 
-async function saveClaim(db, uploadsDir, { reportId: id, proof, photo }, userId) {
+async function saveClaim(db, uploadsDir, { reportId: id, proof, photo, identity }, userId) {
   const connection = await db.getConnection();
   let photoPath;
   let committing = false;
@@ -71,8 +75,9 @@ async function saveClaim(db, uploadsDir, { reportId: id, proof, photo }, userId)
       size = photo.length;
     }
     const [result] = await connection.execute(
-      'INSERT INTO claims (report_id, claimant_id, proof, proof_key, proof_size) VALUES (?, ?, ?, ?, ?)',
-      [id, userId, proof, key, size],
+      `INSERT INTO claims (report_id, claimant_id, proof, proof_key, proof_size, identity_photo, identity_expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP() + INTERVAL 30 DAY)`,
+      [id, userId, proof, key, size, identity],
     );
     if (photo) {
       await mkdir(uploadsDir, { recursive: true, mode: 0o700 });
@@ -148,6 +153,7 @@ async function adminClaimDetail(db, id) {
       DATE_FORMAT(c.created_at, '%Y-%m-%d') AS createdAt,
       DATE_FORMAT(c.reviewed_at, '%Y-%m-%d') AS reviewedAt,
       (c.proof_key IS NOT NULL) AS hasPhoto,
+      (c.status = 'pending' AND ${identityAvailable}) AS hasIdentity,
       r.title AS reportTitle, r.type AS reportType, r.category, r.location,
       DATE_FORMAT(r.occurred_at, '%Y-%m-%d') AS occurredAt,
       r.description AS reportDescription,
@@ -161,8 +167,9 @@ async function adminClaimDetail(db, id) {
   `, [id]);
   const claim = rows[0];
   if (!claim) return null;
-  const { hasPhoto, ...safe } = claim;
+  const { hasPhoto, hasIdentity, ...safe } = claim;
   if (hasPhoto) safe.photoUrl = `/api/admin/claims/${id}/photo`;
+  if (hasIdentity) safe.identityUrl = `/api/admin/claims/${id}/identity`;
   return safe;
 }
 
@@ -178,6 +185,18 @@ async function adminReadProof(db, uploadsDir, id) {
   }
 }
 
+async function adminReadIdentity(db, id) {
+  const [[row]] = await db.execute(
+    `SELECT identity_photo FROM claims WHERE id = ? AND status = 'pending' AND ${identityAvailable}`, [id],
+  );
+  return row?.identity_photo ?? null;
+}
+
+async function purgeExpiredIdentity(db) {
+  await db.execute(`UPDATE claims SET identity_photo = NULL, identity_expires_at = NULL
+    WHERE identity_photo IS NOT NULL AND identity_expires_at <= UTC_TIMESTAMP()`);
+}
+
 async function decideClaim(db, id, decision, reason, adminId) {
   const approve = decision === 'approve';
   const reject = decision === 'reject' || decision === 'rejected';
@@ -191,7 +210,7 @@ async function decideClaim(db, id, decision, reason, adminId) {
   try {
     await connection.beginTransaction();
     const [rows] = await connection.execute(`
-      SELECT c.id, c.report_id AS reportId, c.status, r.status AS reportStatus
+      SELECT c.id, c.report_id AS reportId, c.status, r.status AS reportStatus, (${identityAvailable}) AS hasIdentity
       FROM claims c JOIN reports r ON r.id = c.report_id
       WHERE c.id = ? FOR UPDATE
     `, [id]);
@@ -201,14 +220,17 @@ async function decideClaim(db, id, decision, reason, adminId) {
     if (claim.reportStatus !== 'verified') throw new ClaimError(409, 'Barang ini sudah tidak dapat diklaim.');
 
     if (approve) {
+      if (!claim.hasIdentity) throw new ClaimError(422, 'Kartu identitas tidak tersedia atau sudah kedaluwarsa.');
       const [approved] = await connection.execute(
-        `UPDATE claims SET status = 'approved', rejection_reason = NULL, reviewed_by = ?, reviewed_at = NOW()
+        `UPDATE claims SET status = 'approved', rejection_reason = NULL, reviewed_by = ?, reviewed_at = NOW(),
+           identity_photo = NULL, identity_expires_at = NULL
          WHERE id = ? AND status = 'pending'`,
         [adminId, id],
       );
       if (approved.affectedRows !== 1) throw new ClaimError(409, 'Klaim ini sudah diputuskan.');
       await connection.execute(
-        `UPDATE claims SET status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = NOW()
+        `UPDATE claims SET status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = NOW(),
+           identity_photo = NULL, identity_expires_at = NULL
          WHERE report_id = ? AND id <> ? AND status = 'pending'`,
         [autoRejectReason, adminId, claim.reportId, id],
       );
@@ -225,7 +247,8 @@ async function decideClaim(db, id, decision, reason, adminId) {
     }
 
     const [rejected] = await connection.execute(
-      `UPDATE claims SET status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = NOW()
+      `UPDATE claims SET status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = NOW(),
+         identity_photo = NULL, identity_expires_at = NULL
        WHERE id = ? AND status = 'pending'`,
       [cleanReason, adminId, id],
     );
@@ -254,6 +277,8 @@ module.exports = {
   saveClaim,
   adminListClaims,
   adminClaimDetail,
+  adminReadIdentity,
   adminReadProof,
+  purgeExpiredIdentity,
   decideClaim,
 };

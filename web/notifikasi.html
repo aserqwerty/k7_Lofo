@@ -8,17 +8,20 @@
 </head>
 <body data-page="notifikasi">
 <div id="site-header"></div>
-<main class="page prototype-page">
+<main class="page">
   <div class="container stack">
     <div class="page-head"><h1>Notifikasi</h1></div>
-    <section class="card card--pad stack-sm">
-      <h2>Notifikasi belum tersedia</h2>
-      <p class="muted">Pembaruan laporan dan klaim akan muncul setelah fitur notifikasi aktif.</p>
+    <div><a class="btn btn--ghost" href="laporan-saya.html">Kembali ke Laporan Saya</a></div>
+    <section class="stack" aria-label="Daftar notifikasi" data-history="updates">
+      <p class="muted" role="status" data-history-message>Memuat notifikasi…</p>
+      <div class="stack-sm" data-history-items></div>
+      <nav class="row wrap" data-history-pages aria-label="Halaman notifikasi"></nav>
     </section>
   </div>
 </main>
 <div id="site-footer"></div>
 <div id="site-bottomnav"></div>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/activity.js"></script>
 </body>
 </html>

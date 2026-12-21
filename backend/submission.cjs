@@ -6,6 +6,7 @@ const sharp = require('sharp');
 const categories = ['elektronik', 'dompet', 'kunci', 'dokumen', 'pakaian', 'lainnya'];
 const photoLimit = 5 * 1024 * 1024;
 const bodyLimit = 3 * photoLimit + 64 * 1024;
+const validReportId = (id) => /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 4294967295;
 
 class SubmissionError extends Error {
   constructor(status, message) {
@@ -78,6 +79,9 @@ async function readSubmission(request) {
   const location = text(form, 'location', 'Lokasi', 100);
   const occurredAt = text(form, 'occurredAt', 'Tanggal kejadian', 10);
   const dropoff = text(form, 'dropoff', 'Penitipan', 10, false);
+  const lostReportId = text(form, 'lostReportId', 'Nomor laporan hilang', 10, false);
+  const phone = text(form, 'whatsapp', 'Nomor WhatsApp', 24, false);
+  const consent = text(form, 'whatsappConsent', 'Izin berbagi nomor', 3, false);
   if (!['hilang', 'temuan'].includes(type) || !categories.includes(category)) {
     throw new SubmissionError(422, 'Pilih jenis dan kategori laporan yang tersedia.');
   }
@@ -87,6 +91,16 @@ async function readSubmission(request) {
   }
   if (dropoff && (type !== 'temuan' || dropoff !== 'pos-satpam')) {
     throw new SubmissionError(422, 'Pilihan penitipan tidak valid.');
+  }
+  if (lostReportId && (type !== 'temuan' || !validReportId(lostReportId))) {
+    throw new SubmissionError(422, 'Nomor laporan hilang tidak valid.');
+  }
+  const whatsapp = phone.replace(/[\s()-]/g, '').replace(/^\+/, '').replace(/^0/, '62');
+  if (phone && (type !== 'temuan' || !/^62[1-9]\d{7,12}$/.test(whatsapp) || consent !== 'yes')) {
+    throw new SubmissionError(422, 'Masukkan nomor WhatsApp Indonesia yang valid dan izinkan nomor dibagikan setelah klaim disetujui.');
+  }
+  if (lostReportId && !dropoff && !whatsapp) {
+    throw new SubmissionError(422, 'Isi nomor WhatsApp atau pilih penitipan di pos Satpam untuk serah terima.');
   }
   const files = form.getAll('photos');
   const max = type === 'hilang' ? 1 : 3;
@@ -100,19 +114,25 @@ async function readSubmission(request) {
       throw error;
     }
   }
-  return { values: [title, description, type, category, location, occurredAt, dropoff || null], photos };
+  return { values: [title, description, type, category, location, occurredAt, dropoff || null], photos,
+    lostReportId: Number(lostReportId) || null, whatsapp: whatsapp || null };
 }
 
-async function saveSubmission(db, uploadsDir, { values, photos }, userId) {
+async function saveSubmission(db, uploadsDir, { values, photos, lostReportId, whatsapp }, userId) {
   const connection = await db.getConnection();
   const created = [];
   let committing = false;
   try {
     await connection.beginTransaction();
+    if (lostReportId) {
+      const [[lost]] = await connection.execute(`SELECT id FROM reports
+        WHERE id = ? AND type = 'hilang' AND status = 'verified' AND user_id <> ? FOR UPDATE`, [lostReportId, userId]);
+      if (!lost) throw new SubmissionError(422, 'Laporan hilang tidak tersedia atau merupakan laporanmu sendiri.');
+    }
     const [result] = await connection.execute(`
-      INSERT INTO reports (title, description, type, category, location, occurred_at, dropoff, user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `, [...values, userId]);
+      INSERT INTO reports (title, description, type, category, location, occurred_at, dropoff, user_id, lost_report_id, whatsapp)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [...values, userId, lostReportId, whatsapp]);
     if (photos.length) await mkdir(uploadsDir, { recursive: true, mode: 0o700 });
     for (const photo of photos) {
       const key = `${randomUUID()}.jpg`;

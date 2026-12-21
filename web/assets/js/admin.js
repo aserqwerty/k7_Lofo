@@ -128,7 +128,7 @@ function reportTable(reports, recent = false, back = '#laporan') {
       `#${escape(report.id)}`, `<strong>${escape(report.title)}</strong>`,
       recent ? escape(category(report.category)) : pill(report.type),
       escape(recent ? report.reporterName : report.location), escape(date(report.occurredAt)), pill(report.status),
-      `<a class="report-link" href="#laporan/${Number(report.id)}?${escape(new URLSearchParams({ back }))}" aria-label="${report.status === 'pending' ? 'Tinjau' : 'Lihat'} laporan #${escape(report.id)}">${report.status === 'pending' ? 'Tinjau' : 'Lihat'}</a>`,
+      `<a class="button ${report.status === 'pending' ? 'primary' : ''}" href="#laporan/${Number(report.id)}?${escape(new URLSearchParams({ back }))}" aria-label="${report.status === 'pending' ? 'Tinjau' : 'Lihat'} laporan #${escape(report.id)}">${report.status === 'pending' ? 'Tinjau' : 'Lihat'}</a>`,
     ].map((value, i) => `<td data-label="${headers[i]}">${value}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -222,27 +222,85 @@ function showActivity({ entries, page, hasNext }, action) {
     </div></div></section>`;
 }
 
+function reportPhotos(report) {
+  const urls = report.photos.map(({ id }) => `${apiBase}/reports/${Number(report.id)}/photos/${Number(id)}`);
+  const multiple = urls.length > 1;
+  return `<section class="panel photos" aria-labelledby="report-photo-title">
+    <h2 id="report-photo-title">Foto barang</h2>
+    ${urls.length ? `<p class="muted">${report.status === 'verified' ? 'Bisa dilihat pengguna yang sudah masuk.' : 'Hanya bisa dilihat Admin.'}</p>
+      <div class="report-photo-track" ${multiple ? 'tabindex="0" role="group" aria-label="Gunakan tombol panah untuk berpindah foto"' : ''}>
+        ${urls.map((url, i) => `<div class="report-photo-slide" aria-hidden="${i !== 0}"><img src="${url}" alt="Foto barang ${i + 1}" draggable="false"></div>`).join('')}
+      </div>` : '<p class="muted">Tidak ada foto terlampir.</p>'}
+    ${multiple ? `<div class="report-photo-controls">
+      <button type="button" data-step="-1" aria-label="Foto sebelumnya" aria-disabled="true">‹</button>
+      ${urls.map((url, i) => `<button type="button" data-photo="${i}" aria-label="Tampilkan foto ${i + 1}" ${i ? '' : 'aria-current="true"'}><img src="${url}" alt="" draggable="false"></button>`).join('')}
+      <button type="button" data-step="1" aria-label="Foto berikutnya" aria-disabled="false">›</button>
+    </div><p class="report-photo-count muted" role="status">1 / ${urls.length}</p>` : ''}</section>`;
+}
+
+function bindReportPhotos() {
+  const gallery = $('report-photo-title').parentElement;
+  gallery.querySelectorAll('img').forEach(img => {
+    const unavailable = () => {
+      const message = document.createElement('span');
+      message.className = 'error';
+      message.textContent = img.alt ? `${img.alt} tidak dapat dimuat.` : Number(img.parentElement.dataset.photo) + 1;
+      img.replaceWith(message);
+    };
+    img.addEventListener('error', unavailable, { once: true });
+    if (img.complete && !img.naturalWidth) unavailable();
+  });
+  const count = gallery.querySelector('.report-photo-count');
+  if (!count) return;
+
+  const track = gallery.querySelector('.report-photo-track');
+  const slides = [...track.children];
+  const thumbs = [...gallery.querySelectorAll('[data-photo]')];
+  const [previous, next] = gallery.querySelectorAll('[data-step]');
+  let active = 0;
+  const goTo = index => {
+    if (slides[index]) track.scrollTo({ left: index * track.clientWidth });
+  };
+  track.addEventListener('scroll', () => {
+    const index = Math.round(track.scrollLeft / track.clientWidth);
+    if (index === active || !slides[index]) return;
+    slides[active].setAttribute('aria-hidden', 'true');
+    thumbs[active].removeAttribute('aria-current');
+    active = index;
+    slides[active].setAttribute('aria-hidden', 'false');
+    thumbs[active].setAttribute('aria-current', 'true');
+    previous.setAttribute('aria-disabled', String(active === 0));
+    next.setAttribute('aria-disabled', String(active === slides.length - 1));
+    count.textContent = `${active + 1} / ${slides.length}`;
+  }, { passive: true });
+  previous.addEventListener('click', () => goTo(active - 1));
+  next.addEventListener('click', () => goTo(active + 1));
+  thumbs.forEach((thumb, i) => thumb.addEventListener('click', () => goTo(i)));
+  track.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    goTo(active + (event.key === 'ArrowLeft' ? -1 : 1));
+  });
+}
+
 function showDetail(report, back) {
   activeDetail = report;
   const fields = [['Kategori', category(report.category)], ['Tanggal kejadian', date(report.occurredAt)], ['Lokasi', report.location], ['Pelapor', report.reporterName]];
   screen.innerHTML = `<a class="back" href="${escape(back)}">${back.startsWith('#activity-log') ? 'Kembali ke Activity Log' : 'Kembali ke antrean'}</a>
     <section class="panel"><div class="badges"><strong>#${escape(report.id)}</strong>${pill(report.type)}${pill(report.status)}</div>
       <h2 class="detail-heading">${escape(report.title)}</h2></section>
-    <div class="detail-grid"><div class="info">
+    <div class="detail-grid report-detail-grid">${reportPhotos(report)}<div class="info">
       <section class="panel info"><h2>Informasi barang</h2><dl class="fields">${fields.map(([key, value]) => `<div><dt>${key}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
         <h2>Deskripsi</h2><p class="description">${escape(report.description)}</p></section>
       ${report.type === 'temuan' ? `<section class="panel info"><h2>Penitipan fisik</h2><p>${report.dropoff === 'pos-satpam' ? 'Dititipkan di pos Satpam.' : 'Tidak dititipkan di pos Satpam.'}</p><p class="muted">Satpam menerima titipan. Admin memverifikasi laporan.</p></section>` : ''}
       ${report.rejectionReason ? `<section class="panel info"><h2>Alasan penolakan</h2><p class="description">${escape(report.rejectionReason)}</p></section>` : ''}
-    </div><section class="panel photos"><h2>Foto barang — Privat</h2>
-      ${report.photos.length ? report.photos.map(({ id }, i) => `<figure><img loading="lazy" src="${apiBase}/reports/${Number(report.id)}/photos/${Number(id)}" alt="Foto barang ${i + 1}"><figcaption class="muted">Foto ${i + 1} dari ${report.photos.length}</figcaption></figure>`).join('') : '<p class="muted">Tidak ada foto terlampir.</p>'}
-    </section></div>
-    ${report.status === 'pending' ? '<div class="panel actions"><button data-decision="reject" type="button">Tolak</button><button data-decision="approve" type="button" class="primary">Setujui</button></div>' : ''}`;
-  screen.querySelectorAll('.photos img').forEach(img => img.addEventListener('error', () => {
-    const message = document.createElement('p');
-    message.className = 'error';
-    message.textContent = `${img.alt} tidak dapat dimuat.`;
-    img.replaceWith(message);
-  }));
+    </div>
+    ${report.status === 'pending' ? `<section class="panel info review-panel" aria-labelledby="report-review-title">
+        <div class="badges"><span class="pill">Menunggu verifikasi</span></div>
+        <h2 id="report-review-title">Keputusan Verifikasi</h2><p class="muted">Periksa informasi barang dan foto sebelum mengambil keputusan. Isi alasan jika laporan ditolak.</p>
+        <div class="actions"><button data-decision="reject" type="button" class="danger">Tolak</button><button data-decision="approve" type="button" class="primary">Setujui</button></div>
+    </section>` : ''}</div>`;
+  bindReportPhotos();
 }
 
 function claimTable(claims) {
@@ -254,7 +312,7 @@ function claimTable(claims) {
       `<strong>${escape(claim.reportTitle)}</strong><div class="muted">${pill(claim.reportType)}</div>`,
       `${escape(claim.claimantName)}<div class="muted">${escape(claim.claimantEmail)}</div>`,
       escape(date(claim.createdAt)), pill(claim.status),
-      `<a class="report-link" href="#klaim/${Number(claim.id)}?${escape(new URLSearchParams({ back: claimHash(activeClaimQueue) }))}" aria-label="${claim.status === 'pending' ? 'Tinjau' : 'Lihat'} klaim #${escape(claim.id)}">${claim.status === 'pending' ? 'Tinjau' : 'Lihat'}</a>`,
+      `<a class="button ${claim.status === 'pending' ? 'primary' : ''}" href="#klaim/${Number(claim.id)}?${escape(new URLSearchParams({ back: claimHash(activeClaimQueue) }))}" aria-label="${claim.status === 'pending' ? 'Tinjau' : 'Lihat'} klaim #${escape(claim.id)}">${claim.status === 'pending' ? 'Tinjau' : 'Lihat'}</a>`,
     ].map((value, i) => `<td data-label="${headers[i]}">${value}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -293,14 +351,17 @@ function showClaimDetail(claim, back) {
       <section class="panel info"><h2>Bukti kepemilikan</h2><p class="proof-text">${escape(claim.proof)}</p></section>
       ${claim.rejectionReason ? `<section class="panel info"><h2>Alasan penolakan</h2><p class="description">${escape(claim.rejectionReason)}</p></section>` : ''}
       ${claim.reviewedAt ? `<p class="muted">Diputuskan ${escape(date(claim.reviewedAt))}${claim.reviewerName ? ` oleh ${escape(claim.reviewerName)}` : ''}.</p>` : ''}
-    </div><section class="panel photos"><h2>Foto bukti — Privat</h2>
+    </div><div class="info"><section class="panel photos"><h2>Foto bukti — Privat</h2>
       ${claim.photoUrl ? `<figure><img loading="lazy" src="${escape(claim.photoUrl)}" alt="Foto bukti klaim ${escape(claim.id)}"><figcaption class="muted">Bukti dari pengklaim.</figcaption></figure>` : '<p class="muted">Tidak ada foto bukti terlampir.</p>'}
-    </section></div>
-    ${claim.status === 'pending' ? '<div class="panel actions"><button data-claim-decision="reject" type="button">Tolak</button><button data-claim-decision="approve" type="button" class="primary">Setujui</button></div>' : ''}`;
+    </section>${claim.status === 'pending' ? `<section class="panel photos"><h2>KTM atau KTP — Privat</h2>
+      ${claim.identityUrl ? `<img loading="lazy" src="${apiBase}/claims/${Number(claim.id)}/identity" alt="Kartu identitas pengklaim"><p class="muted">Periksa apakah bagian depan kartu terbaca dan cocokkan nama. Kartu bukan bukti kepemilikan barang.</p>` : '<p class="muted">Kartu tidak tersedia atau sudah kedaluwarsa. Klaim tidak bisa disetujui.</p>'}
+    </section>` : ''}</div></div>
+    ${claim.status === 'pending' ? `<div class="panel actions"><button data-claim-decision="reject" type="button" class="danger">Tolak</button><button data-claim-decision="approve" type="button" class="primary" ${claim.identityUrl ? '' : 'disabled'}>Setujui</button></div>` : ''}`;
   screen.querySelectorAll('.photos img').forEach(img => img.addEventListener('error', () => {
     const message = document.createElement('p');
     message.className = 'error';
-    message.textContent = 'Foto bukti tidak dapat dimuat.';
+    message.textContent = `${img.alt} tidak dapat dimuat.`;
+    if (img.alt === 'Kartu identitas pengklaim') screen.querySelector('[data-claim-decision="approve"]').disabled = true;
     img.replaceWith(message);
   }));
 }
@@ -436,7 +497,7 @@ function openDecision(kind, value, item) {
   activeDecision = { kind, value, item };
   const reject = value === 'reject' || value === 'suspended';
   const config = kind === 'report'
-    ? [reject ? 'Tolak laporan?' : 'Setujui laporan?', reject ? 'Laporan tidak akan tampil di Cari Barang.' : 'Laporan akan tampil di Cari Barang. Foto tetap privat.', reject ? 'Tolak laporan' : 'Setujui laporan']
+    ? [reject ? 'Tolak laporan?' : 'Setujui laporan?', reject ? 'Laporan tidak akan tampil di Cari Barang.' : 'Laporan akan tampil di Cari Barang. Pengguna yang sudah masuk bisa melihat foto. Pastikan foto tidak memuat data pribadi.', reject ? 'Tolak laporan' : 'Setujui laporan']
     : kind === 'claim'
       ? [reject ? 'Tolak klaim?' : 'Setujui klaim?', reject ? 'Klaim tidak disetujui. Barang tetap tersedia untuk pengklaim lain.' : 'Barang akan ditandai sudah diklaim dan hilang dari pencarian.', reject ? 'Tolak klaim' : 'Setujui klaim']
       : [reject ? 'Nonaktifkan akun?' : 'Aktifkan akun?', reject ? `${item.name} tidak bisa masuk sampai diaktifkan lagi.` : `${item.name} bisa masuk kembali.`, reject ? 'Nonaktifkan akun' : 'Aktifkan akun'];

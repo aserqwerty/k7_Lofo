@@ -90,13 +90,31 @@ textarea { resize: vertical; }
 .pagination { margin-top: 14px; }
 .detail-heading { font-size: 1.65rem; margin-block: 5px; overflow-wrap: anywhere; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.report-detail-grid { grid-template-areas: 'info photos' 'review photos'; grid-template-rows: auto 1fr; }
+.report-detail-grid > .photos { grid-area: photos; }
+.report-detail-grid > .info { grid-area: info; }
+.report-detail-grid > .review-panel { grid-area: review; }
 .info { display: grid; gap: 12px; }
+.review-panel { border-top: 3px solid var(--orange); background: linear-gradient(160deg, var(--warm), white 70%); }
+.review-panel .actions { justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--line); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 15px; margin: 0; }
 .fields dt { font-size: .83rem; color: var(--muted); }
 .fields dd, .description { overflow-wrap: anywhere; }
 .description { white-space: pre-wrap; }
 .photos { display: grid; gap: 10px; }
 .photos img { display: block; width: 100%; max-height: 400px; object-fit: contain; border-radius: 8px; background: var(--bg); }
+.report-photo-track { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; border-radius: 8px; background: var(--bg); }
+.report-photo-track:focus-visible { outline-offset: -3px; }
+.report-photo-slide { flex: 0 0 100%; min-width: 0; aspect-ratio: 4 / 3; max-height: 340px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; scroll-snap-align: start; text-align: center; }
+.report-photo-slide img { height: 100%; min-height: 0; }
+.report-photo-controls { display: flex; justify-content: center; gap: 6px; }
+.report-photo-controls button { width: 48px; min-width: 0; height: 44px; padding: 3px; }
+.report-photo-controls [data-step] { font-size: 1.4rem; line-height: 1; }
+.report-photo-controls [aria-disabled="true"] { opacity: .55; cursor: default; }
+.report-photo-controls [aria-current="true"] { border-color: #854100; box-shadow: inset 0 0 0 1px #854100; }
+.report-photo-controls img { height: 100%; border-radius: 4px; }
+.report-photo-count { text-align: center; font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { .report-photo-track { scroll-behavior: auto; } }
 dialog { width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; color: var(--ink); }
 dialog::backdrop { background: #0d152398; }
 dialog form { display: grid; gap: 12px; }
@@ -113,6 +131,7 @@ dialog form { display: grid; gap: 12px; }
 #notice.error { background: #fce8ec; color: var(--red); }
 @media (max-width: 960px) {
   .charts, .detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .report-detail-grid { grid-template-areas: 'photos' 'info' 'review'; grid-template-rows: none; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reports-table, .reports-table tbody, .reports-table tr, .reports-table td { display: block; }
   .reports-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -121,6 +140,7 @@ dialog form { display: grid; gap: 12px; }
   .reports-table td::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
 }
 @media (max-width: 720px) {
+  .review-panel .actions > button { flex: 1; }
   .admin-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: none; }
   .sidebar.open { display: flex; }

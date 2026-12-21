@@ -2,9 +2,10 @@ const { readFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { extname, join } = require('node:path');
 const mysql = require('mysql2/promise');
+const { listOwnActivity, confirmReceived } = require('./activity.cjs');
 const { handleAdmin } = require('./admin.cjs');
-const { ClaimError, readClaimSubmission, saveClaim } = require('./claims.cjs');
-const { getPublicReport, searchReports } = require('./reports.cjs');
+const { ClaimError, readClaimSubmission, saveClaim, purgeExpiredIdentity } = require('./claims.cjs');
+const { getVerifiedReport, readReportPhoto, searchReports } = require('./reports.cjs');
 const { categories, readSubmission, saveSubmission, SubmissionError } = require('./submission.cjs');
 const {
   AuthError, authenticateUser, clearSessionCookie, createSession, deleteSession,
@@ -17,7 +18,7 @@ const pages = new Set([
   'lapor-hilang.html', 'lapor-temuan.html', 'klaim.html', 'notifikasi.html', 'dashboard.html',
   'lapor.html', 'laporan-saya.html', 'tentang.html',
 ]);
-const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js', 'assets/js/detail.js', 'assets/js/klaim.js', 'assets/css/admin.css', 'assets/js/admin.js']);
+const assets = new Set(['assets/css/style.css', 'assets/js/app.js', 'assets/js/auth.js', 'assets/js/cari.js', 'assets/js/beranda.js', 'assets/js/lapor.js', 'assets/js/detail.js', 'assets/js/klaim.js', 'assets/js/activity.js', 'assets/css/admin.css', 'assets/js/admin.js']);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -29,6 +30,7 @@ const protectedPages = new Map([
   ['lapor-hilang.html', 'user'],
   ['lapor-temuan.html', 'user'],
   ['klaim.html', 'user'],
+  ['detail.html', 'user'],
   ['laporan-saya.html', 'user'],
   ['notifikasi.html', 'user'],
 ]);
@@ -248,12 +250,42 @@ function createLoFoServer({
         activeSubmissions--;
       }
     }
+    const receiptMatch = /^\/api\/me\/claims\/([1-9]\d{0,9})\/received$/.exec(url.pathname);
+    if (receiptMatch) {
+      response.setHeader('Cache-Control', 'no-store');
+      if (request.method !== 'POST') {
+        response.setHeader('Allow', 'POST');
+        return sendJson(response, 405, { error: 'Metode tidak didukung.' });
+      }
+      if (!trustedRequest(request, trustProxy)) return sendJson(response, 403, { error: 'Konfirmasi penerimaan dari halaman LoFo.' });
+      try {
+        const user = await sessionReader(request);
+        if (!user) return sendJson(response, 401, { error: 'Belum masuk.' });
+        const status = await confirmReceived(db, Number(receiptMatch[1]), user.id);
+        if (status === 404) return sendJson(response, status, { error: 'Klaim tidak ditemukan.' });
+        if (status === 409) return sendJson(response, status, { error: 'Konfirmasi hanya tersedia untuk klaim yang disetujui.' });
+        return sendJson(response, 200, { received: true });
+      } catch (error) {
+        console.error('LoFo receipt:', error.code ?? error.message);
+        return sendJson(response, 500, { error: 'Penerimaan belum dapat dikonfirmasi. Coba lagi.' });
+      }
+    }
     if (request.method !== 'GET') {
       response.setHeader('Allow', url.pathname === '/api/reports' || url.pathname === '/api/claims' ? 'GET, POST' : 'GET');
       return sendJson(response, 405, { error: 'Metode tidak didukung.' });
     }
 
     try {
+      if (url.pathname === '/api/me/activity') {
+        response.setHeader('Cache-Control', 'no-store');
+        const user = await sessionReader(request);
+        if (!user) return sendJson(response, 401, { error: 'Belum masuk.' });
+        const activity = await listOwnActivity(db, user.id, url.searchParams);
+        return activity
+          ? sendJson(response, 200, activity)
+          : sendJson(response, 400, { error: 'Filter riwayat tidak valid.' });
+      }
+
       if (url.pathname === '/api/me') {
         response.setHeader('Cache-Control', 'no-store');
         const user = await sessionReader(request);
@@ -261,10 +293,19 @@ function createLoFoServer({
         return sendJson(response, 200, { user });
       }
 
-      const reportMatch = /^\/api\/reports\/([1-9]\d{0,9})$/.exec(url.pathname);
+      const reportMatch = /^\/api\/reports\/([1-9]\d{0,9})(?:\/photos\/([1-9]\d{0,9}))?$/.exec(url.pathname);
       if (reportMatch) {
         response.setHeader('Cache-Control', 'no-store');
-        const report = await getPublicReport(db, Number(reportMatch[1]));
+        const user = await sessionReader(request);
+        if (!user) return sendJson(response, 401, { error: 'Masuk dulu untuk melihat barang.' });
+        const id = Number(reportMatch[1]);
+        if (reportMatch[2]) {
+          const image = await readReportPhoto(db, uploadsDir, id, Number(reportMatch[2]));
+          if (!image) return sendJson(response, 404, { error: 'Foto tidak ditemukan.' });
+          response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cross-Origin-Resource-Policy': 'same-origin' });
+          return response.end(image);
+        }
+        const report = await getVerifiedReport(db, id, user.id);
         return report
           ? sendJson(response, 200, { report })
           : sendJson(response, 404, { error: 'Barang tidak ditemukan.' });
@@ -284,8 +325,12 @@ function createLoFoServer({
           return sendJson(response, 400, { error: 'Filter pencarian tidak valid.' });
         }
         response.setHeader('Cache-Control', 'no-store');
-        const reports = await searchReports(db, { q, type, category, location, sort });
-        return sendJson(response, 200, { reports });
+        const authenticated = Boolean(await sessionReader(request));
+        if (!authenticated && (type || category || location)) {
+          return sendJson(response, 403, { error: 'Masuk dulu untuk memakai filter lanjutan.' });
+        }
+        const reports = await searchReports(db, { q, type, category, location, sort }, authenticated);
+        return sendJson(response, 200, { reports, authenticated });
       }
 
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -334,7 +379,13 @@ if (require.main === module) {
     connectionLimit: 5,
   });
   const server = createLoFoServer({ db });
-  server.once('close', () => db.end().catch((error) => console.error('LoFo:', error.code ?? error.message)));
+  const purge = () => purgeExpiredIdentity(db).catch((error) => console.error('LoFo pembersihan identitas:', error.code ?? error.message));
+  purge();
+  const identityCleanup = setInterval(purge, 60 * 60 * 1000).unref();
+  server.once('close', () => {
+    clearInterval(identityCleanup);
+    db.end().catch((error) => console.error('LoFo:', error.code ?? error.message));
+  });
   server.listen(port, host, () => {
     const { address, port } = server.address();
     console.log(`LoFo berjalan di http://${address.includes(':') ? `[${address}]` : address}:${port}`);

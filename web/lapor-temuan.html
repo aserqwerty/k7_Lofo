@@ -31,6 +31,7 @@
 
         <form class="stack report-form" action="/api/reports" method="post" enctype="multipart/form-data" data-max-photos="3">
           <input type="hidden" name="type" value="temuan">
+          <p class="card card--pad" id="lapor-terkait" role="status" hidden></p>
 
           <section class="card card--pad stack-sm">
             <h2 style="font-size:15.5px;margin-bottom:2px">Informasi Barang Temuan</h2>
@@ -75,7 +76,7 @@
 
             <fieldset class="report-photos stack-sm" aria-describedby="foto-bantuan">
               <legend>Foto barang <span class="muted">(opsional)</span></legend>
-              <p class="field__hint" id="foto-bantuan">Maksimal 3 foto. JPG, PNG, atau WebP, hingga 5 MB per foto.</p>
+              <p class="field__hint" id="foto-bantuan">Maksimal 3 foto JPG, PNG, atau WebP hingga 5 MB per foto. Setelah laporan disetujui, pengguna yang sudah masuk bisa melihatnya. Jangan sertakan data pribadi atau ciri rahasia.</p>
               <ul class="photo-list" id="foto-daftar" aria-label="Foto terpilih" hidden></ul>
               <div class="photo-actions">
                 <button class="btn btn--ghost" type="button" id="pilih-foto" disabled><span data-icon="upload"></span><span id="foto-label">Pilih foto</span></button>
@@ -96,6 +97,13 @@
               <span class="field__hint">Satpam menerima titipan fisik. Hanya Admin yang melakukan verifikasi.</span>
             </div>
 
+            <div class="field">
+              <label for="whatsapp">Nomor WhatsApp (opsional)</label>
+              <input class="input" type="tel" id="whatsapp" name="whatsapp" autocomplete="tel" maxlength="24" placeholder="Contoh: 08xxxxxxxxxx" aria-describedby="whatsapp-help">
+              <span class="field__hint" id="whatsapp-help">Untuk mengatur serah terima. Jika laporan terkait barang hilang dan tidak dititipkan, isi nomor ini.</span>
+              <label><input type="checkbox" name="whatsappConsent" value="yes"> Izinkan nomor saya dibagikan hanya ke pengklaim yang disetujui.</label>
+            </div>
+
           </section>
 
           <noscript><p class="small">Aktifkan JavaScript dan buka LoFo melalui server agar bisa mengirim laporan.</p></noscript>
@@ -110,7 +118,7 @@
           <h2 tabindex="-1" id="lapor-sukses-judul">Laporan tersimpan</h2>
           <p id="lapor-sukses-detail"></p>
           <p><strong>Menunggu Verifikasi.</strong> Laporan belum tampil di Cari Barang.</p>
-          <a class="btn btn--primary" href="index.html">Kembali ke Beranda</a>
+          <a class="btn btn--primary" href="laporan-saya.html">Lihat Laporan Saya</a>
         </section>
 
       </div>

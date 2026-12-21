@@ -31,9 +31,12 @@ CREATE TABLE IF NOT EXISTS reports (
   dropoff ENUM('pos-satpam') DEFAULT NULL,
   rejection_reason VARCHAR(500) DEFAULT NULL,
   user_id INT UNSIGNED DEFAULT NULL,
+  lost_report_id INT UNSIGNED DEFAULT NULL,
+  whatsapp VARCHAR(15) DEFAULT NULL,
   INDEX idx_reports_date (occurred_at, id),
   INDEX idx_reports_status_date (status, occurred_at, id),
-  CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+  CONSTRAINT fk_reports_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT fk_reports_lost FOREIGN KEY (lost_report_id) REFERENCES reports (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS report_photos (
@@ -62,14 +65,18 @@ CREATE TABLE IF NOT EXISTS claims (
   proof TEXT NOT NULL,
   proof_key CHAR(40) DEFAULT NULL,
   proof_size INT UNSIGNED DEFAULT NULL,
+  identity_photo MEDIUMBLOB DEFAULT NULL,
+  identity_expires_at DATETIME DEFAULT NULL,
   status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
   rejection_reason VARCHAR(500) DEFAULT NULL,
   reviewed_by INT UNSIGNED DEFAULT NULL,
   reviewed_at DATETIME DEFAULT NULL,
+  received_at DATETIME DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_claims_report_user (report_id, claimant_id),
   INDEX idx_claims_status_created (status, created_at, id),
   INDEX idx_claims_claimant (claimant_id),
+  INDEX idx_claims_identity_expiry (identity_expires_at),
   CONSTRAINT fk_claims_report FOREIGN KEY (report_id) REFERENCES reports (id) ON DELETE CASCADE,
   CONSTRAINT fk_claims_claimant FOREIGN KEY (claimant_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_claims_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (id) ON DELETE SET NULL

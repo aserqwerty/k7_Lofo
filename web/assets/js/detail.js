@@ -38,25 +38,83 @@
     return `<span class="badge badge--${variant}"><span class="badge__dot"></span>${escape(text)}</span>`;
   }
 
+  function photoGallery(report) {
+    const urls = report.photos.map(({ id: photoId }) => `/api/reports/${Number(report.id)}/photos/${Number(photoId)}`);
+    if (!urls.length) {
+      return `<div class="detail-photo__private">${icon('image')}<span>${report.status === 'claimed' ? 'Foto tidak lagi ditampilkan' : 'Tidak ada foto terlampir'}</span></div>`;
+    }
+    const multiple = urls.length > 1;
+    return `<div class="detail-photo__track" ${multiple ? 'tabindex="0" role="group" aria-label="Foto barang, gunakan tombol panah untuk berpindah"' : ''}>
+      ${urls.map((url, i) => `<div class="detail-photo__slide" ${i ? 'aria-hidden="true"' : ''}><img src="${url}" ${i ? 'loading="lazy"' : ''} draggable="false" alt="Foto barang ${i + 1}"></div>`).join('')}
+    </div>${multiple ? `<div class="detail-photo__controls">
+      <button class="btn btn--ghost" type="button" data-step="-1" aria-label="Foto sebelumnya" aria-disabled="true">${icon('chevron-right')}</button>
+      <div class="detail-photo__thumbs">${urls.map((url, i) => `<button type="button" data-photo="${i}" aria-label="Tampilkan foto ${i + 1}" ${i === 0 ? 'aria-current="true"' : ''}><img src="${url}" alt="" draggable="false"></button>`).join('')}</div>
+      <button class="btn btn--ghost" type="button" data-step="1" aria-label="Foto berikutnya" aria-disabled="false">${icon('chevron-right')}</button>
+      <span class="small muted detail-photo__count" role="status">1 / ${urls.length}</span>
+    </div>` : ''}`;
+  }
+
+  function bindGallery() {
+    const gallery = host.querySelector('.detail-photo');
+    gallery.querySelectorAll('img').forEach(img => {
+      const unavailable = () => {
+        const notice = document.createElement('span');
+        notice.textContent = img.alt ? `${img.alt} tidak dapat dimuat.` : String(Number(img.parentElement.dataset.photo) + 1);
+        img.replaceWith(notice);
+      };
+      img.addEventListener('error', unavailable, { once: true });
+      if (img.complete && !img.naturalWidth) unavailable();
+    });
+
+    const track = gallery.querySelector('.detail-photo__track');
+    const count = gallery.querySelector('.detail-photo__count');
+    if (!count) return;
+    const slides = [...track.children];
+    const thumbs = [...gallery.querySelectorAll('[data-photo]')];
+    const [previous, next] = gallery.querySelectorAll('[data-step]');
+    let active = 0;
+    const goTo = index => track.scrollTo({ left: Math.max(0, Math.min(index, slides.length - 1)) * track.clientWidth });
+    track.addEventListener('scroll', () => {
+      const index = Math.round(track.scrollLeft / track.clientWidth);
+      if (index === active || !slides[index]) return;
+      active = index;
+      count.textContent = `${active + 1} / ${slides.length}`;
+      thumbs.forEach((button, i) => {
+        slides[i].setAttribute('aria-hidden', String(i !== active));
+        if (i === active) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
+      });
+      previous.setAttribute('aria-disabled', String(active === 0));
+      next.setAttribute('aria-disabled', String(active === slides.length - 1));
+    }, { passive: true });
+    previous.addEventListener('click', () => goTo(active - 1));
+    next.addEventListener('click', () => goTo(active + 1));
+    thumbs.forEach((button, i) => button.addEventListener('click', () => goTo(i)));
+    track.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      goTo(active + (event.key === 'ArrowLeft' ? -1 : 1));
+    });
+  }
+
   function render(report) {
     const isFound = report.type === 'temuan';
     const claimed = report.status === 'claimed';
     const claim = isFound && !claimed
       ? `<div class="detail-claim"><div><strong>Apakah ini barangmu?</strong><p class="small muted">Siapkan ciri barang yang tidak tampil di halaman ini sebagai bukti kepemilikan.</p></div><a class="btn btn--primary" href="klaim.html?id=${Number(report.id)}">Klaim Barang Ini</a></div>`
       : claimed
-        ? '<p class="detail-note"><span class="badge badge--claimed">Sudah diklaim</span> Barang ini sudah diserahkan kepada pemilik yang klaimnya disetujui.</p>'
-        : report.type === 'hilang'
-          ? '<p class="detail-note">Laporan ini adalah barang hilang. Jika kamu menemukan barangnya, buat laporan temuan agar pemilik dapat menghubungi Admin.</p>'
-          : '';
+        ? `<p class="detail-note">${isFound ? 'Klaim barang ini sudah disetujui. Penerimaan barang dicatat terpisah di Riwayat Klaim.' : 'Penerimaan barang ini sudah dikonfirmasi.'}</p>`
+        : report.canReportFound
+          ? `<div class="detail-claim"><div><strong>Menemukan barang ini?</strong><p class="small muted">Kirim laporan temuan. Pemilik laporan hilang akan diberi tahu setelah Admin memverifikasi temuanmu.</p></div><a class="btn btn--primary" href="lapor-temuan.html?lostReportId=${Number(report.id)}">Saya Menemukan Barang Ini</a></div>`
+          : '<p class="detail-note">Kalau ada temuan yang ditautkan ke laporan ini, pelapor akan diberi tahu setelah verifikasi Admin.</p>';
 
     host.innerHTML = `<div class="detail-layout">
-      <section class="detail-photo" aria-label="Foto laporan bersifat privat">
-        <div class="detail-photo__tag">${badge(isFound ? 'Temuan' : 'Hilang', isFound ? 'found' : 'lost')}${claimed ? badge('Diklaim', 'claimed') : ''}</div>
-        <div class="detail-photo__private">${icon('image')}<span>Foto laporan bersifat privat</span><small>Hanya Admin yang dapat melihat foto barang.</small></div>
+      <section class="detail-photo" aria-label="Galeri foto barang">
+        ${photoGallery(report)}
       </section>
       <div class="stack">
         <section class="card card--pad stack-sm">
-          <div class="badges">${badge(isFound ? 'Barang temuan' : 'Barang hilang', isFound ? 'found' : 'lost')}${badge(claimed ? 'Sudah diklaim' : 'Terverifikasi', claimed ? 'claimed' : 'soft')}</div>
+          <div class="badges">${badge(isFound ? 'Barang temuan' : 'Barang hilang', isFound ? 'found' : 'lost')}${badge(claimed ? (isFound ? 'Sudah diklaim' : 'Sudah diterima') : 'Terverifikasi', claimed ? 'claimed' : 'soft')}</div>
           <h1 class="detail-title">${escape(report.title)}</h1>
           <p class="detail-description">${escape(report.description)}</p>
           <dl class="meta-list">
@@ -67,11 +125,12 @@
           </dl>
         </section>
         <section class="card card--pad stack-sm">
-          ${claim || '<p class="detail-note">Barang ini belum dapat diklaim.</p>'}
+          ${claim}
         </section>
-        <p class="small muted">Verifikasi laporan dan keputusan klaim dilakukan Admin LoFo. Jangan mengirim data pribadi sensitif melalui deskripsi atau bukti klaim.</p>
+        <p class="small muted">Verifikasi laporan dan keputusan klaim dilakukan Admin LoFo. Jangan tulis data pribadi pada deskripsi atau bukti kepemilikan.</p>
       </div>
     </div>`;
+    bindGallery();
   }
 
   async function load() {
@@ -81,6 +140,10 @@
     host.innerHTML = '<section class="card card--pad stack-sm"><p class="muted" role="status">Memuat detail barang…</p></section>';
     try {
       const response = await fetch(`/api/reports/${id}`, { headers: { Accept: 'application/json' } });
+      if (response.status === 401) {
+        window.location.replace(`masuk.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        return;
+      }
       const result = await response.json().catch(() => ({}));
       if (response.status === 404) {
         return showError('Barang tidak ditemukan', 'Barang ini belum terverifikasi, sudah tidak tersedia, atau tautannya salah.');

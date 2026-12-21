@@ -126,7 +126,7 @@
     busy = true;
     const body = new FormData(form);
     if (!photoInput.files?.length) body.delete('photo');
-    const controls = [...form.querySelectorAll('.input, .textarea, .select, button')];
+    const controls = [...form.querySelectorAll('input, textarea, select, button')];
     controls.forEach((control) => { control.disabled = true; });
     submitLabel.textContent = 'Mengirim…';
     form.setAttribute('aria-busy', 'true');
@@ -143,6 +143,7 @@
         throw new Error(typeof result.error === 'string' ? result.error : 'Klaim belum dapat dikirim. Coba lagi.');
       }
       clearPhoto();
+      byId('claim-identity').value = '';
       form.hidden = true;
       byId('claim-success-detail').textContent = `Nomor klaim: #${result.claim.id}. Simpan nomor ini sebagai referensi.`;
       byId('claim-success').hidden = false;

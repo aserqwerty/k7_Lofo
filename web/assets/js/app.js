@@ -189,7 +189,15 @@
           });
         });
 
-        actions.append(greeting, logout);
+        if (data.user.role === 'admin') {
+          var dashboard = document.createElement('a');
+          dashboard.className = 'btn btn--primary btn--sm topbar__dashboard';
+          dashboard.href = '/dashboard.html';
+          dashboard.textContent = 'Dashboard Admin';
+          actions.append(greeting, dashboard, logout);
+        } else {
+          actions.append(greeting, logout);
+        }
       })
       .catch(function () {});
   }

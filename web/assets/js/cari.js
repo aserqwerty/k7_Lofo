@@ -48,27 +48,41 @@
     return el;
   }
 
-  function renderReport(report) {
-    const category = categories.get(report.category) ?? 'Lainnya';
-    const isFound = report.type === 'temuan';
+  function renderReport(report, authenticated) {
     const card = element('a', 'item');
     card.href = `detail.html?id=${encodeURIComponent(report.id)}`;
-    card.setAttribute('aria-label', `Lihat detail ${report.title}`);
+    const title = element('h2', 'item__title', report.title);
+    title.title = report.title;
+    const body = element('div', 'item__body');
+    body.append(title);
     const thumb = element('span', 'item__thumb');
+    if (!authenticated) {
+      card.setAttribute('aria-label', `Masuk untuk melihat ${report.title}`);
+      thumb.append(icon('package'));
+      card.append(thumb, body);
+      return card;
+    }
+    card.setAttribute('aria-label', `Lihat detail ${report.title}`);
+    const category = categories.get(report.category) ?? 'Lainnya';
+    const isFound = report.type === 'temuan';
     thumb.append(icon('image'));
+    if (report.photoUrl) {
+      const image = element('img', 'item__image');
+      image.alt = '';
+      image.loading = 'lazy';
+      image.addEventListener('error', () => image.remove(), { once: true });
+      image.src = report.photoUrl;
+      thumb.append(image);
+    }
 
     const badge = element('span', `badge badge--${isFound ? 'found' : 'lost'}`);
     badge.append(element('span', 'badge__dot'), isFound ? 'Temuan' : 'Hilang');
     thumb.append(badge);
-    const title = element('h2', 'item__title', report.title);
-    title.title = report.title;
-
     const date = new Date(`${report.occurredAt}T00:00:00Z`);
     const dateLabel = Number.isNaN(date.getTime()) ? 'Tanggal tidak tersedia' : formatDate.format(date);
     const foot = element('div', 'item__foot');
     foot.append(metadata('map-pin', report.location), metadata('clock', dateLabel));
-    const body = element('div', 'item__body');
-    body.append(title, metadata('tag', category), foot);
+    body.append(metadata('tag', category), foot);
     card.append(thumb, body);
     return card;
   }
@@ -97,10 +111,20 @@
 
     try {
       const response = await fetch(`/api/reports?${params}`, { signal: request.signal });
+      if (response.status === 403 && activeRequest === request && [...filters.values()].some(Boolean)) {
+        filterForm.reset();
+        filters = new URLSearchParams(new FormData(filterForm));
+        setFilterPanel(false);
+        return refresh();
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const { reports } = await response.json();
+      const { reports, authenticated } = await response.json();
       if (activeRequest !== request) return;
-      list.replaceChildren(...reports.map(renderReport));
+      filterPanel.hidden = filterButton.hidden = !authenticated;
+      filterPanel.parentElement.classList.toggle('catalog-layout--guest', !authenticated);
+      document.getElementById('catalog-guest-note').hidden = authenticated;
+      search.placeholder = authenticated ? 'Cari nama barang atau lokasi…' : 'Cari nama barang…';
+      list.replaceChildren(...reports.map(report => renderReport(report, authenticated)));
       count.textContent = `${reports.length} barang`;
       if (!reports.length) {
         if (hasFilter) {

@@ -9,6 +9,7 @@ const {
 } = require('../backend/claims.cjs');
 
 const proof = 'Dompet ini milik saya, ada goresan di sudut kanan dan kartu mahasiswa atas nama saya.';
+const identity = Buffer.from([255, 216, 255, 217]);
 
 test('skema menyimpan klaim, status akun, dan status barang diklaim', async () => {
   const schema = await readFile(join(__dirname, '../backend/schema.sql'), 'utf8');
@@ -71,11 +72,11 @@ test('klaim hanya untuk barang temuan terverifikasi milik orang lain', async () 
 
 test('klaim tersimpan pending dan duplikat ditolak 409', async () => {
   const { connection, calls } = connectionFor({ report: { id: 5, type: 'temuan', status: 'verified', user_id: 2 } });
-  const result = await saveClaim({ async getConnection() { return connection; } }, 'uploads', { reportId: 5, proof }, 1);
+  const result = await saveClaim({ async getConnection() { return connection; } }, 'uploads', { reportId: 5, proof, identity }, 1);
   assert.deepEqual(result, { id: 9, status: 'pending' });
   const insert = calls.find(([sql]) => /INSERT INTO claims/.test(sql));
   assert.ok(insert);
-  assert.deepEqual(insert[1], [5, 1, proof, null, null]);
+  assert.deepEqual(insert[1], [5, 1, proof, null, null, identity]);
 
   const duplicate = connectionFor({
     report: { id: 5, type: 'temuan', status: 'verified', user_id: 2 },
@@ -164,7 +165,7 @@ test('keputusan klaim menolak alasan kosong dan status yang sudah diputuskan', a
 
 test('persetujuan klaim mengunci, menyetujui satu, menolak pesaing, dan menandai barang diklaim', async () => {
   const { connection, calls } = connectionFor({
-    claim: { id: 4, reportId: 9, status: 'pending', reportStatus: 'verified' },
+    claim: { id: 4, reportId: 9, status: 'pending', reportStatus: 'verified', hasIdentity: 1 },
   });
   const result = await decideClaim({ async getConnection() { return connection; } }, 4, 'approve', null, 2);
   assert.deepEqual(result, {

@@ -34,6 +34,26 @@ test('jenis di luar daftar ditolak sebelum membaca database', async (t) => {
   assert.equal(typeof (await response.json()).error, 'string');
 });
 
+test('tamu hanya menerima nama dan tautan; detail mempertahankan tujuan setelah masuk', async (t) => {
+  const url = await withServer(t, { sessionReader: async () => null, db: {
+    async execute(sql) {
+      assert.doesNotMatch(sql, /description|location|report_photos/);
+      return [[{ id: 4, title: 'Kunci', description: 'Privat', location: 'Gedung A' }]];
+    },
+  } });
+  const list = await fetch(`${url}/api/reports?q=Kunci`);
+  assert.equal(list.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await list.json(), { reports: [{ id: 4, title: 'Kunci' }], authenticated: false });
+  assert.equal((await fetch(`${url}/api/reports?location=Gedung+A`)).status, 403);
+  const detail = await fetch(`${url}/detail.html?id=4`, { redirect: 'manual' });
+  assert.equal(detail.headers.get('location'), '/masuk.html?next=%2Fdetail.html%3Fid%3D4');
+  for (const path of ['/api/reports/4', '/api/reports/4/photos/1']) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
+});
+
 test('pengiriman menolak foto yang bukan gambar, foto terlalu besar, dan jumlah berlebih', async (t) => {
   const url = `${await withServer(t)}/api/reports`;
   for (const [photos, expected] of [[[Buffer.from('bukan gambar')], 422], [[png.subarray(0, 45)], 422], [[Buffer.alloc(5 * 1024 * 1024 + 1)], 413], [[png, png], 422]]) {
@@ -248,6 +268,24 @@ test('API membaca database MySQL kosong dan menerapkan filter pada data tes teri
     assert.deepEqual((await get('?category=elektronik&sort=oldest')).map(({ title }) => title), ['Ponsel Android', 'iPhone 13 Pro']);
     assert.equal((await get())[0].title, 'Dompet Coklat');
     assert.deepEqual(await get('?q=%25'), []);
+    const photoId = (await admin.execute('SELECT MIN(id) AS id FROM report_photos WHERE report_id = ?', [foundId]))[0][0].id;
+    const photoUrl = `/api/reports/${foundId}/photos/${photoId}`;
+    assert.equal((await fetch(url + photoUrl)).status, 404);
+    await admin.execute("UPDATE reports SET status = 'verified' WHERE id = ?", [foundId]);
+    const [card] = await get('?q=Botol&type=temuan');
+    assert.equal(card.photoUrl, photoUrl);
+    const { report } = await (await fetch(`${url}/api/reports/${foundId}`)).json();
+    assert.equal(report.photos.length, 3);
+    assert.equal(report.photos[0].url, photoUrl);
+    const image = await fetch(url + photoUrl);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('cache-control'), 'no-store');
+    assert.equal(image.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal((await fetch(`${url}/api/reports/${foundId + 1}/photos/${photoId}`)).status, 404);
+    for (const status of ['claimed', 'rejected']) {
+      await admin.execute('UPDATE reports SET status = ? WHERE id = ?', [status, foundId]);
+      assert.equal((await fetch(url + photoUrl)).status, 404);
+    }
   } finally {
     await admin.query(`DROP DATABASE \`${schema}\``);
   }

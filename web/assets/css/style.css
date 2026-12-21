@@ -619,21 +619,28 @@ button { cursor: pointer; border: 0; background: none; }
 
 /* ---------- 8. DETAIL BARANG ---------- */
 .detail-photo {
-  aspect-ratio: 4 / 3;
+  align-self: start;
+  min-width: 0;
   border-radius: var(--r-lg);
-  background: linear-gradient(160deg, var(--surface-2), #E8EEF5);
+  background: var(--surface);
   border: 1px solid var(--border);
-  display: grid;
-  place-items: center;
-  color: var(--border-2);
-  position: relative;
-  overflow: hidden;
 }
-.detail-photo svg { width: 64px; height: 64px; }
-.detail-photo__tag { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; }
-.detail-photo__private { display: grid; justify-items: center; gap: 6px; padding: 24px; text-align: center; color: var(--muted); }
-.detail-photo__private > span { font-size: 14px; font-weight: 700; color: var(--ink-2); }
-.detail-photo__private small { max-width: 240px; font-size: 12px; line-height: 1.45; }
+.detail-photo__track { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; border-radius: var(--r-lg); }
+.detail-photo__track:focus-visible { outline-offset: -3px; }
+.detail-photo__slide { flex: 0 0 100%; min-width: 0; aspect-ratio: 4 / 3; display: grid; place-items: center; scroll-snap-align: start; scroll-snap-stop: always; text-align: center; color: var(--muted); }
+.detail-photo__slide img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.detail-photo__controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; padding: 10px; border-top: 1px solid var(--border); }
+.detail-photo__controls > button { padding: 0; min-width: 44px; min-height: 44px; }
+.detail-photo__controls [data-step="-1"] svg { transform: rotate(180deg); }
+.detail-photo__controls [aria-disabled="true"] { opacity: .5; cursor: default; }
+.detail-photo__thumbs { display: flex; justify-content: center; gap: 6px; }
+.detail-photo__thumbs button { display: grid; place-items: center; width: 54px; min-width: 0; height: 48px; padding: 2px; border: 2px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink); cursor: pointer; }
+.detail-photo__thumbs button[aria-current] { border-color: var(--primary-dark); }
+.detail-photo__thumbs img { width: 100%; height: 40px; object-fit: contain; }
+.detail-photo__count { grid-column: 2; text-align: center; }
+.detail-photo__private { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: 180px; padding: 24px; text-align: center; color: var(--muted); }
+.detail-photo__private svg { width: 32px; height: 32px; }
+@media (prefers-reduced-motion: reduce) { .detail-photo__track { scroll-behavior: auto; } }
 .detail-page .container { max-width: 1100px; }
 .badges { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .detail-title { font-size: clamp(24px, 4vw, 34px); line-height: 1.15; letter-spacing: -.03em; overflow-wrap: anywhere; }
@@ -1175,6 +1182,14 @@ body[data-page="klaim"] .page { padding-bottom: calc(var(--bottom-h) + 110px); }
 
 .topbar__search, .topbar__notification { display: none; }
 .topbar__actions .btn { padding-inline: 12px; }
+.topbar__actions:has(.topbar__dashboard) { min-width: 0; }
+.topbar__actions:has(.topbar__dashboard) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__dashboard { flex: none; white-space: nowrap; }
+@media (max-width: 480px) { .topbar__actions:has(.topbar__dashboard) > span { display: none; } }
+@media (max-width: 360px) {
+  .topbar__inner:has(.topbar__dashboard) { gap: 8px; padding-inline: 10px; }
+  .topbar__actions:has(.topbar__dashboard) .btn { padding-inline: 8px; }
+}
 .btn:disabled { opacity: .58; cursor: not-allowed; }
 .btn:disabled:active { transform: none; }
 .nav-links a { padding-inline: 9px; white-space: nowrap; }
@@ -1241,10 +1256,13 @@ body[data-page="klaim"] .page { padding-bottom: calc(var(--bottom-h) + 110px); }
 .catalog-results__toolbar { margin-bottom: 12px; }
 .catalog-results__toolbar .select { width: auto; }
 .catalog-results .item-list { grid-template-columns: minmax(0, 1fr); }
-.catalog-results .item { display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 0; cursor: default; }
+.catalog-results .item { display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 0; }
 .catalog-results .item:hover { transform: none; box-shadow: var(--sh-sm); }
 .catalog-results .item__thumb { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 0; }
 .catalog-results .item__thumb .badge { position: absolute; top: 10px; left: 10px; }
+.catalog-results .item__image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--surface-2); }
+#catalog-guest-note { margin-block: 8px 14px; }
+.catalog-page [hidden] { display: none; }
 .catalog-results .item__body { gap: 6px; padding: 14px; }
 .catalog-empty {
   display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 215px; text-align: center;
@@ -1270,6 +1288,7 @@ body[data-page="klaim"] .page { padding-bottom: calc(var(--bottom-h) + 110px); }
 @media (min-width: 960px) {
   .topbar__search { display: none; }
   .catalog-layout { grid-template-columns: 224px minmax(0, 1fr); gap: 22px; }
+  .catalog-layout--guest { grid-template-columns: minmax(0, 1fr); }
   .catalog-filters { display: block; }
   .catalog-filter-toggle { display: none; }
   .catalog-results .item-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1308,6 +1327,7 @@ body[data-page="klaim"] .page { padding-bottom: calc(var(--bottom-h) + 110px); }
 .photo-actions #ambil-foto, .photo-controls .photo-camera { display: none; }
 .report-error { padding: 10px; border-radius: var(--r-sm); color: #991b1b; background: var(--danger-soft); font-size: 13px; scroll-margin-bottom: calc(var(--bottom-h) + 16px); }
 .report-success { border-color: #86efac; overflow-wrap: anywhere; }
+.activity-card { overflow-wrap: anywhere; }
 .report-success h2 { font-size: 20px; scroll-margin-top: calc(var(--nav-h) + 16px); }
 .report-success .btn { align-self: start; white-space: normal; }
 .report-page [hidden] { display: none; }

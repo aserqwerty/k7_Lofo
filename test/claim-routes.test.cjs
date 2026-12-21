@@ -10,6 +10,7 @@ const { createLoFoServer } = require('../backend/server.cjs');
 const admin = { id: 1, role: 'admin' };
 const user = { id: 2, role: 'user' };
 const proof = 'Dompet ini milik saya, ada goresan di sudut kanan dan kartu mahasiswa atas nama saya.';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAFElEQVQImWP4v5Th/1IGEP6/lAEAMfoGke+6TYoAAAAASUVORK5CYII=', 'base64');
 
 async function serve(t, { session = user, db, uploadsDir } = {}) {
   const server = createLoFoServer({
@@ -27,6 +28,7 @@ function claimForm(overrides = {}) {
   const form = new FormData();
   form.set('reportId', overrides.reportId ?? '5');
   form.set('proof', overrides.proof ?? proof);
+  if (!overrides.noIdentity) form.set('identity', new Blob([overrides.identity ?? png], { type: 'image/png' }), 'kartu-tes.png');
   if (overrides.photo) form.append('photo', new Blob([overrides.photo], { type: 'image/png' }), 'bukti.png');
   if (overrides.extraPhoto) form.append('photo', new Blob([overrides.extraPhoto], { type: 'image/png' }), 'bukti2.png');
   return form;
@@ -60,7 +62,7 @@ test('pengajuan klaim membutuhkan sesi, asal LoFo, dan multipart', async (t) => 
   assert.equal((await fetch(`${userUrl}/api/claims`, { method: 'POST', body: 'bukan multipart' })).status, 415);
 });
 
-test('pengajuan klaim berhasil mengembalikan 201', async (t) => {
+test('pengajuan klaim dengan foto identitas berhasil tanpa konfirmasi penyamaran', async (t) => {
   const url = await serve(t, { session: user, db: { async getConnection() { return claimConnection(); } } });
   const response = await fetch(`${url}/api/claims`, { method: 'POST', body: claimForm() });
   assert.equal(response.status, 201);
@@ -69,6 +71,9 @@ test('pengajuan klaim berhasil mengembalikan 201', async (t) => {
 
 test('pengajuan klaim memetakan validasi dan duplikat', async (t) => {
   const url = await serve(t, { session: user, db: { async getConnection() { return claimConnection(); } } });
+  for (const options of [{ noIdentity: true }, { identity: Buffer.from('bukan gambar') }]) {
+    assert.equal((await fetch(`${url}/api/claims`, { method: 'POST', body: claimForm(options) })).status, 422);
+  }
   assert.equal((await fetch(`${url}/api/claims`, {
     method: 'POST', body: claimForm({ proof: 'pendek' }),
   })).status, 422);
@@ -84,10 +89,11 @@ test('pengajuan klaim memetakan validasi dan duplikat', async (t) => {
   assert.equal((await fetch(`${duplicate}/api/claims`, { method: 'POST', body: claimForm() })).status, 409);
 });
 
-test('detail publik hanya membuka barang terverifikasi atau sudah diklaim', async (t) => {
+test('detail setelah masuk hanya membuka barang terverifikasi atau sudah diklaim', async (t) => {
   let status = 'verified';
   const db = {
-    async execute(sql, [id]) {
+    async execute(sql, [, id]) {
+      if (/FROM report_photos/.test(sql)) return [[]];
       assert.match(sql, /FROM reports/);
       assert.equal(id, 5);
       return ['verified', 'claimed'].includes(status)
@@ -95,7 +101,7 @@ test('detail publik hanya membuka barang terverifikasi atau sudah diklaim', asyn
         : [[]];
     },
   };
-  const url = await serve(t, { session: null, db });
+  const url = await serve(t, { session: user, db });
   assert.equal((await fetch(`${url}/api/reports/5`)).status, 200);
   status = 'claimed';
   assert.equal((await fetch(`${url}/api/reports/5`)).status, 200);
@@ -108,7 +114,7 @@ test('detail publik hanya membuka barang terverifikasi atau sudah diklaim', asyn
 test('API klaim dan pengguna hanya untuk admin serta memakai metode yang benar', async (t) => {
   for (const session of [null, user]) {
     const url = await serve(t, { session, db: { async execute() { return [[]]; } } });
-    for (const path of ['/api/admin/claims', '/api/admin/claims/5', '/api/admin/claims/5/photo', '/api/admin/users']) {
+    for (const path of ['/api/admin/claims', '/api/admin/claims/5', '/api/admin/claims/5/photo', '/api/admin/claims/5/identity', '/api/admin/users']) {
       assert.equal((await fetch(`${url}${path}`)).status, session ? 403 : 401, path);
     }
   }
