@@ -10,6 +10,12 @@ Respons `200`: `{reports,authenticated}` dengan `Cache-Control: no-store`. Hanya
 
 Detail untuk sesi aktif; tanpa sesi: `401`. Respons `200`: `{report}` berisi `id`, `title`, `description`, `type`, `category`, `location`, `occurredAt`, `status`, `dropoff`, `canReportFound`, dan `photos` (`[{id,url}]` untuk `verified`, kosong untuk `claimed`). `canReportFound` hanya benar pada laporan hilang terverifikasi yang dimiliki akun lain. Laporan `pending`, `rejected`, atau yang tidak ada: `404`. Tidak mengirim identitas, kontak pelapor, atau bukti klaim.
 
+## Autentikasi Google (OAuth 2.0)
+
+Tombol "Masuk/Daftar dengan Google" di `masuk.html` dan `daftar.html` mengarah ke `GET /api/auth/google?next=<jalur-aman-opsional>`. Server mengalihkan ke Google (scope `openid email profile`, `state` + PKCE S256 disimpan di cookie `lofo_oauth` sementara), lalu Google kembali ke `GET /api/auth/google/callback?code=...&state=...`. Server menukar kode, mengambil profil, menolak email yang belum terverifikasi Google, lalu mencari/membuat akun (`users.google_sub`) dan menerbitkan sesi yang sama dengan login email. Kegagalan mengalihkan ke `/masuk.html?error=google`. Butuh `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` di `.env`; redirect URI lokal: `http://127.0.0.1:3000/api/auth/google/callback`. Login Google tidak memerlukan captcha dan tidak membuat akun admin.
+
+Captcha login email memakai Cloudflare Turnstile: `POST /api/login` menerima `captchaToken` yang diverifikasi di server (`TURNSTILE_SECRET_KEY`) sebelum kata sandi dicek. Token kosong/tidak valid: `422`. Login Google tidak memakai captcha.
+
 ## `GET /api/reports/:id/photos/:photoId`
 
 Sesi aktif diperlukan (`401` tanpa sesi). `200`: `image/jpeg`, `Cache-Control: no-store`. Foto tidak ada, bukan dari laporan tersebut, atau status laporan bukan `verified`: `404`.

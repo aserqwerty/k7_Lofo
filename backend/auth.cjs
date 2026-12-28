@@ -81,6 +81,50 @@ async function registerUser(db, { name, email, password }) {
   }
 }
 
+async function findOrCreateGoogleUser(db, { sub, email, name }) {
+  const cleanEmail = normalizeEmail(email);
+  const cleanName = typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : cleanEmail.split('@')[0].slice(0, 100);
+  const [bySub] = await db.execute(
+    "SELECT id, name, email, role, status FROM users WHERE google_sub = ?",
+    [sub],
+  );
+  let user = bySub[0];
+  if (!user) {
+    const [byEmail] = await db.execute(
+      "SELECT id, name, email, role, status, google_sub FROM users WHERE email = ?",
+      [cleanEmail],
+    );
+    user = byEmail[0];
+    if (user && !user.google_sub) {
+      await db.execute('UPDATE users SET google_sub = ? WHERE id = ?', [sub, user.id]);
+    }
+  }
+  if (!user) {
+    try {
+      const [result] = await db.execute(
+        'INSERT INTO users (name, email, password_hash, google_sub) VALUES (?, ?, ?, ?)',
+        [cleanName, cleanEmail, null, sub],
+      );
+      user = { id: result.insertId, name: cleanName, email: cleanEmail, role: 'user', status: 'active' };
+    } catch (error) {
+      if (error.code !== 'ER_DUP_ENTRY') throw error;
+      const [byEmail] = await db.execute(
+        "SELECT id, name, email, role, status FROM users WHERE email = ?",
+        [cleanEmail],
+      );
+      user = byEmail[0];
+      if (user && !user.google_sub) {
+        await db.execute('UPDATE users SET google_sub = ? WHERE id = ?', [sub, user.id]);
+      }
+    }
+  }
+  if (!user) throw new AuthError(401, 'Login Google gagal.');
+  if (user.status === 'suspended') {
+    throw new AuthError(403, 'Akun ini sedang dinonaktifkan. Hubungi Admin LoFo.');
+  }
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
+}
+
 async function authenticateUser(db, { email, password }) {
   const [rows] = await db.execute(
     'SELECT id, name, email, role, status, password_hash FROM users WHERE email = ?',
@@ -155,6 +199,32 @@ function clearSessionCookie(secure = false) {
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? '; Secure' : ''}`;
 }
 
+const OAUTH_COOKIE = 'lofo_oauth';
+const OAUTH_TTL_MS = 10 * 60 * 1000;
+
+function oauthCookie(value, secure = false) {
+  const encoded = encodeURIComponent(value);
+  const parts = [`${OAUTH_COOKIE}=${encoded}`, 'HttpOnly', 'SameSite=Lax', 'Path=/api/auth/google', `Max-Age=${Math.floor(OAUTH_TTL_MS / 1000)}`];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function clearOauthCookie(secure = false) {
+  return `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=0${secure ? '; Secure' : ''}`;
+}
+
+function readOauthState(request) {
+  const raw = readCookie(request, OAUTH_COOKIE);
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data.state !== 'string' || typeof data.verifier !== 'string') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   AuthError,
   SESSION_COOKIE,
@@ -164,6 +234,11 @@ module.exports = {
   validateLogin,
   registerUser,
   authenticateUser,
+  findOrCreateGoogleUser,
+  OAUTH_COOKIE,
+  oauthCookie,
+  clearOauthCookie,
+  readOauthState,
   createSession,
   readSession,
   deleteSession,
