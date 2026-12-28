@@ -20,6 +20,33 @@
   const submit = form.querySelector('[type="submit"]');
   const label = submit.textContent;
 
+  const turnstileWidget = document.querySelector('.cf-turnstile');
+  let turnstileId = null;
+  if (mode === 'login' && turnstileWidget) {
+    const renderTurnstile = () => {
+      if (!window.turnstile || turnstileId !== null) return;
+      turnstileId = window.turnstile.render(turnstileWidget, {
+        sitekey: turnstileWidget.dataset.sitekey,
+        theme: turnstileWidget.dataset.theme || 'light',
+      });
+    };
+    if (window.turnstile) renderTurnstile();
+    else window.addEventListener('load', renderTurnstile, { once: true });
+  }
+
+  function resetCaptcha() {
+    if (mode !== 'login') return;
+    if (window.turnstile && turnstileId !== null) {
+      try {
+        window.turnstile.reset(turnstileId);
+        window.turnstile.execute(turnstileId);
+      } catch { /* widget belum siap */ }
+    } else {
+      const input = form.querySelector('[name="cf-turnstile-response"]');
+      if (input) input.value = '';
+    }
+  }
+
   function show(message) {
     error.textContent = message;
     error.hidden = !message;
@@ -59,6 +86,7 @@
       window.location.href = destination;
     } catch (problem) {
       show(problem instanceof TypeError ? 'Koneksi terputus. Coba lagi.' : problem.message);
+      resetCaptcha();
       submit.disabled = false;
       submit.textContent = label;
     }
