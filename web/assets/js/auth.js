@@ -6,6 +6,17 @@
 
   const mode = form.dataset.auth;
   const error = document.getElementById('auth-error');
+
+  if (mode === 'login' && new URLSearchParams(window.location.search).get('error') === 'google') {
+    error.textContent = 'Login dengan Google gagal. Coba lagi atau masuk dengan email.';
+    error.hidden = false;
+  }
+
+  const googleLink = document.querySelector('a[href="/api/auth/google"]');
+  if (googleLink) {
+    const next = new URLSearchParams(window.location.search).get('next');
+    if (next) googleLink.href = `/api/auth/google?next=${encodeURIComponent(next)}`;
+  }
   const submit = form.querySelector('[type="submit"]');
   const label = submit.textContent;
 
@@ -26,6 +37,10 @@
       const body = Object.fromEntries(new FormData(form));
       body.remember = form.elements.remember?.checked === true;
       body.terms = form.elements.terms?.checked === true;
+      if (mode === 'login') {
+        body.captchaToken = form.querySelector('[name="cf-turnstile-response"]')?.value
+          ?? document.querySelector('[name="cf-turnstile-response"]')?.value ?? '';
+      }
 
       const response = await fetch(mode === 'login' ? '/api/login' : '/api/register', {
         method: 'POST',

@@ -8,9 +8,11 @@ const { ClaimError, readClaimSubmission, saveClaim, purgeExpiredIdentity } = req
 const { getVerifiedReport, readReportPhoto, searchReports } = require('./reports.cjs');
 const { categories, readSubmission, saveSubmission, SubmissionError } = require('./submission.cjs');
 const {
-  AuthError, authenticateUser, clearSessionCookie, createSession, deleteSession,
-  readSession, registerUser, sessionCookie, validateLogin, validateRegistration,
+  AuthError, authenticateUser, clearOauthCookie, clearSessionCookie, createSession, deleteSession,
+  findOrCreateGoogleUser, oauthCookie, readOauthState, readSession, registerUser, sessionCookie,
+  validateLogin, validateRegistration,
 } = require('./auth.cjs');
+const { createHash, randomBytes } = require('node:crypto');
 
 const webRoot = join(__dirname, '..', 'web');
 const pages = new Set([
@@ -93,12 +95,76 @@ async function readJson(request) {
   return data;
 }
 
+function safeNextPath(value) {
+  return typeof value === 'string' && /^\/(?!\/)[^\\]*$/.test(value) &&
+    !['/masuk.html', '/daftar.html'].includes(value.split('?')[0]) ? value : null;
+}
+
+async function verifyTurnstile(token, secret, remoteip = '', fetchImpl = fetch) {
+  if (typeof token !== 'string' || !token || token.length > 2048 || !secret) return false;
+  try {
+    const response = await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: token, ...(remoteip ? { remoteip } : {}) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return false;
+    const result = await response.json();
+    return result?.success === true;
+  } catch {
+    return false;
+  }
+}
+
+async function defaultGoogleExchange({ code, codeVerifier, redirectUri, clientId, clientSecret, fetchImpl = fetch }) {
+  const tokenResponse = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code',
+      code_verifier: codeVerifier,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!tokenResponse.ok) throw new Error('Token Google gagal ditukar.');
+  const tokens = await tokenResponse.json();
+  if (!tokens.access_token) throw new Error('Token Google tidak valid.');
+  const userResponse = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', {
+    headers: { Authorization: `Bearer ${tokens.access_token}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!userResponse.ok) throw new Error('Profil Google gagal diambil.');
+  const profile = await userResponse.json();
+  return {
+    sub: profile.sub,
+    email: profile.email,
+    email_verified: profile.email_verified === true || profile.email_verified === 'true',
+    name: profile.name,
+  };
+}
+
 function createLoFoServer({
   db,
   uploadsDir = join(__dirname, '..', 'uploads'),
   sessionReader = (request) => readSession(db, request),
   trustProxy = process.env.TRUST_PROXY === '1',
+  googleConfig = (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+    ? { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET }
+    : null,
+  googleExchange = null,
+  captchaSecret = process.env.TURNSTILE_SECRET_KEY ?? '',
+  captchaSiteKey = process.env.TURNSTILE_SITE_KEY ?? '',
+  captchaVerifier = null,
 } = {}) {
+  const verifyCaptcha = captchaVerifier
+    ?? ((token, remoteip) => verifyTurnstile(token, captchaSecret, remoteip));
+  const exchangeGoogle = googleExchange
+    ?? ((args) => defaultGoogleExchange({ ...args, clientId: googleConfig.clientId, clientSecret: googleConfig.clientSecret }));
   let activeSubmissions = 0;
   const loginAttempts = new Map();
   const registrationAttempts = new Map();
@@ -114,6 +180,62 @@ function createLoFoServer({
 
     if (url.pathname.startsWith('/api/admin/')) {
       return handleAdmin(request, response, url, { db, uploadsDir, sessionReader, trustProxy, trustedRequest, readJson, sendJson });
+    }
+
+    if (url.pathname === '/api/auth/google' && request.method === 'GET') {
+      response.setHeader('Cache-Control', 'no-store');
+      if (!googleConfig?.clientId) return redirect(response, '/masuk.html?error=google');
+      const protocol = requestIsSecure(request, trustProxy) ? 'https' : 'http';
+      const redirectUri = `${protocol}://${request.headers.host}/api/auth/google/callback`;
+      const state = randomBytes(32).toString('base64url');
+      const verifier = randomBytes(32).toString('base64url');
+      const challenge = createHash('sha256').update(verifier).digest('base64url');
+      const next = url.searchParams.get('next') ?? '';
+      response.setHeader('Set-Cookie', oauthCookie(JSON.stringify({ state, verifier, next }), requestIsSecure(request, trustProxy)));
+      const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authorize.search = new URLSearchParams({
+        client_id: googleConfig.clientId,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'openid email profile',
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        prompt: 'select_account',
+      }).toString();
+      response.writeHead(302, { Location: authorize.toString(), 'Cache-Control': 'no-store' });
+      return response.end();
+    }
+
+    if (url.pathname === '/api/auth/google/callback' && request.method === 'GET') {
+      response.setHeader('Cache-Control', 'no-store');
+      const fail = () => redirect(response, '/masuk.html?error=google');
+      const secure = requestIsSecure(request, trustProxy);
+      const stored = readOauthState(request);
+      const code = url.searchParams.get('code') ?? '';
+      const state = url.searchParams.get('state') ?? '';
+      if (!googleConfig?.clientId || !stored || !code || !state || state !== stored.state) {
+        response.setHeader('Set-Cookie', clearOauthCookie(secure));
+        return fail();
+      }
+      try {
+        const protocol = secure ? 'https' : 'http';
+        const redirectUri = `${protocol}://${request.headers.host}/api/auth/google/callback`;
+        const profile = await exchangeGoogle({ code, codeVerifier: stored.verifier, redirectUri });
+        if (!profile?.sub || !profile.email || profile.email_verified !== true) {
+          response.setHeader('Set-Cookie', clearOauthCookie(secure));
+          return fail();
+        }
+        const user = await findOrCreateGoogleUser(db, profile);
+        const destination = safeNextPath(stored.next) ?? (user.role === 'admin' ? '/dashboard.html' : '/index.html');
+        const { token, maxAge } = await createSession(db, user.id);
+        response.setHeader('Set-Cookie', [clearOauthCookie(secure), sessionCookie(token, maxAge, secure)]);
+        return redirect(response, destination);
+      } catch (error) {
+        console.error('LoFo Google:', error.code ?? error.message);
+        response.setHeader('Set-Cookie', clearOauthCookie(secure));
+        return fail();
+      }
     }
 
     const isAuthRoute = ['/api/register', '/api/login', '/api/logout'].includes(url.pathname);
@@ -154,6 +276,16 @@ function createLoFoServer({
         }
 
         const credentials = validateLogin(body);
+        if (captchaSecret || captchaVerifier) {
+          const captchaOk = body.captchaToken
+            ? await verifyCaptcha(body.captchaToken, clientAddress(request, trustProxy))
+            : false;
+          if (!captchaOk) {
+            return sendJson(response, 422, { error: 'Selesaikan captcha terlebih dahulu.' });
+          }
+        } else if (captchaSiteKey) {
+          return sendJson(response, 503, { error: 'Captcha belum dikonfigurasi di server.' });
+        }
         const key = `${clientAddress(request, trustProxy)}:${credentials.email}`;
         const now = Date.now();
         const record = loginAttempts.get(key);
@@ -355,7 +487,10 @@ function createLoFoServer({
         }
       }
 
-      const body = await readFile(join(webRoot, file));
+      let body = await readFile(join(webRoot, file));
+      if (file === 'masuk.html' && captchaSiteKey) {
+        body = Buffer.from(body.toString('utf8').replace('__TURNSTILE_SITE_KEY__', captchaSiteKey));
+      }
       response.writeHead(200, { 'Content-Type': contentTypes[extname(file)] });
       response.end(body);
     } catch (error) {
